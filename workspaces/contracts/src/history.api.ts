@@ -1,0 +1,93 @@
+import { BadRequestError, Field, Fqn, Input, Output } from '@leyyo/core';
+import {
+  contract,
+  Get,
+  HttpApi,
+  HttpFilterRequest,
+  HttpList,
+  PageQuery,
+  Path,
+  Post,
+  Status,
+  Throws,
+} from '@leyyo/common-http';
+import type { SysUser } from '@leyyo/entity-types';
+import type { HistoryEntry, HistoryEvent, HistoryValue } from '@leyyo/history-types';
+
+/**
+ * The value of an `@InHistory` field in an entry, before and after the write. A protected value is
+ * the `@leyyo/protect` payload as it came (`isProtected`), never shown in clear.
+ */
+@Fqn('leyyo.history.HistoryValue')
+export class HistoryValueDto implements HistoryValue {
+  @Field('unknown') before?: unknown;
+  @Field('unknown') after?: unknown;
+  @Field('boolean | undefined') isProtected?: boolean;
+}
+
+/** One thing that happened to a record. */
+@Fqn('leyyo.history.HistoryEntry')
+export class HistoryEntryDto implements HistoryEntry {
+  @Field('string') id!: string;
+  @Field('string') entity!: string;
+  @Field('string') recordId!: string;
+  @Field('leyyo.history.HistoryEvent') event!: HistoryEvent;
+  @Field('leyyo.core.Integer') revision!: number;
+  /**
+   * When the record was written (ISO 8601, UTC).
+   * @see ISO 8601
+   */
+  @Field('string') at!: string;
+  /** Who wrote it, `[client, user, actor]`; `[null]` when nothing was known. */
+  @Field('(string | null)[]') by!: SysUser;
+  @Field('boolean') isSystem!: boolean;
+  @Field('Record<string, string> | undefined') isolation?: Record<string, string>;
+  @Field('string | undefined') trashId?: string;
+  @Field('string[] | undefined') fields?: string[];
+  @Field('Record<string, leyyo.history.HistoryValue> | undefined')
+  values?: Record<string, HistoryValueDto>;
+}
+
+/** The record whose history is read, and the page of it. */
+@Fqn('leyyo.history.HistoryRecordQuery')
+export class HistoryRecordQuery extends PageQuery {
+  /** The FQN of the record's entity (`velo.catalog.Bike`). */
+  @Path() @Field('leyyo.core.PlainText') entity!: string;
+  /** The id of the record. */
+  @Path() @Field('leyyo.core.PlainText') recordId!: string;
+}
+
+/**
+ * The entries to find: `limit` and `offset` in the query; the search, the conditions and the sort
+ * in the body (`pag`). Conditions on `entity`, `recordId`, `event`, `byUser` (texts), `at` (ISO
+ * 8601 times) and `isSystem` (a boolean); sorts on `at` and `revision`. Any other name, or an
+ * operator the field's type does not take, is a 400.
+ * @see ISO 8601
+ */
+@Fqn('leyyo.history.HistoryFilter')
+export class HistoryFilter extends HttpFilterRequest {}
+
+/** The history of records, kept from the lifecycle events of leyyo/entity-mono. */
+@HttpApi('/histories')
+export class HistoryApi {
+  /**
+   * The history of one record, the newest first (`limit` 20 by default, 1 to 100; out of range is
+   * corrected).
+   */
+  @Get('/:entity/:recordId')
+  @Input(HistoryRecordQuery)
+  @Output(HttpList.type(HistoryEntryDto))
+  record(input: HistoryRecordQuery): Promise<HttpList<HistoryEntry>> {
+    return contract(input);
+  }
+
+  /** The entries that match a filter, the newest first unless sorted. */
+  @Post('/filter')
+  @Input(HistoryFilter)
+  @Output(HttpList.type(HistoryEntryDto))
+  @Status(200)
+  @Throws(BadRequestError)
+  filter(input: HistoryFilter): Promise<HttpList<HistoryEntry>> {
+    return contract(input);
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "leyyo.history.service.HistoryBrokerDriver": {
+    "kafka": "Kafka",
+    "nats": "NATS",
+    "rabbitmq": "RabbitMQ"
+  }
+}

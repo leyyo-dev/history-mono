@@ -1,0 +1,89 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+░██       ░██            ░██
+░██                      ░██
+░████████ ░██ ░███████░████████░███████ ░██░████░██    ░██
+░██    ░██░██░██         ░██  ░██    ░██░███    ░██    ░██
+░██    ░██░██ ░███████   ░██  ░██    ░██░██     ░██    ░██
+░██    ░██░██       ░██  ░██  ░██    ░██░██     ░██   ░███
+░██    ░██░██ ░███████    ░████░███████ ░██      ░█████░██
+                                                       ░██
+                                                 ░███████
+
+                                ░██                               ░██
+                                ░██                               ░██
+ ░███████  ░███████ ░████████░████████░██░████░██████  ░███████░████████░███████
+░██    ░██░██    ░██░██    ░██  ░██   ░███         ░██░██    ░██  ░██  ░██
+░██       ░██    ░██░██    ░██  ░██   ░██     ░███████░██         ░██   ░███████
+░██    ░██░██    ░██░██    ░██  ░██   ░██    ░██   ░██░██    ░██  ░██         ░██
+ ░███████  ░███████ ░██    ░██   ░████░██     ░█████░██░███████    ░████░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 history
+🟩 contracts
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+# @leyyo/history-contracts
+
+The contract of the history service, `HistoryApi` of `@leyyo/common-http`, and its remote
+`HistoryRemote` of `@leyyo/http`, for the services that read the history of records. The
+service serves the same class, so the remote and the server cannot drift apart.
+
+| Route                                               | What it answers                                            |
+| --------------------------------------------------- | ---------------------------------------------------------- |
+| `GET /histories/{entity}/{recordId}?limit=&offset=` | the history of one record, the newest first                |
+| `POST /histories/filter?limit=&offset=`             | the entries that match a `FilterRequest` (`HistoryFilter`) |
+
+Both answer `{ items, pagination: { limit, offset, total } }` (`HttpList` of `HistoryEntryDto`).
+`limit` is 20 by default, 1 to 100, and `offset` 0 or more; a value out of range is corrected,
+never refused (`pag`).
+
+The filter takes conditions on `entity`, `recordId`, `byUser` (texts: `eq`, `in`, `starts`,
+`ends`, `contains`, the ranges, each with its `not-`; `null` and `not-null` on `byUser`), `event`
+(`eq`, `not-eq`, `in`, `not-in` with values of `HistoryEvent`), `at` (ISO 8601 times: `eq`,
+`not-eq`, `gt`, `gte`, `lt`, `lte`, `between`, `not-between`) and `isSystem` (`true`, `false`,
+`eq`, `not-eq`), joined with AND; `query` looks in the entity, the record id, the event and the
+user, case-insensitive; `orderBy` takes `at` and `revision`. Any other name, operator or value is
+a 400 `BadRequestError`.
+
+## Calling the service
+
+```ts
+import { Inject, Injectable } from '@leyyo/core';
+import { HistoryRemote } from '@leyyo/history-contracts';
+
+@Injectable()
+export class BikeAudit {
+  @Inject(HistoryRemote) private accessor _history!: HistoryRemote;
+
+  async lastChanges(bikeId: string) {
+    return this._history.record({
+      entity: 'velo.catalog.Bike',
+      recordId: bikeId,
+      limit: 5,
+      offset: 0,
+    });
+  }
+}
+```
+
+The application attaches a provider of the `http-client` area (`@leyyo/http-axios`, ...), and the
+remote reads its address from `HistoryRemoteConfig`, an on-demand section: only a service that
+uses the remote sets it.
+
+| Key                       | Default    | What it is                                                                                |
+| ------------------------- | ---------- | ----------------------------------------------------------------------------------------- |
+| `HISTORY_REMOTE_BASE_URL` | (required) | the history service with its context path (`http://history-service:7252/history-service`) |
+
+Each call waits at most 5 seconds.
+
+The package registers the literals of `@leyyo/history-types` (`leyyo.history.HistoryEvent`),
+which has no `@leyyo/core` of its own.

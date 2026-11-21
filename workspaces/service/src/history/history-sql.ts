@@ -1,0 +1,343 @@
+import { BadRequestError, DeveloperError } from '@leyyo/core';
+import type { HttpFilterCondition, HttpFilterOrder, HttpFilterRequest } from '@leyyo/common-http';
+import { HistoryEventItems } from '@leyyo/history-types';
+
+/** A statement and its parameters, in the form of the database it is built for. */
+export interface HistoryStatement {
+  readonly sql: string;
+  readonly params: unknown[];
+}
+
+/** The parts of a select that a filter decides: the conditions and the sort. */
+export interface HistoryQueryParts {
+  /** `WHERE ...`, or `''` without conditions. */
+  readonly where: string;
+  /** `ORDER BY ...`, the entry's id last, so a page is always cut the same way. */
+  readonly orderBy: string;
+  readonly params: unknown[];
+}
+
+/** How a field is filtered: its values and its operators. */
+type FieldKind = 'text' | 'nullable-text' | 'event' | 'time' | 'boolean';
+
+/** A field a filter may name, with its column. */
+interface FilterField {
+  readonly column: string;
+  readonly kind: FieldKind;
+}
+
+/** How many values an operator takes: none, one, two (a range) or at least one. */
+type Arity = 0 | 1 | 2 | 'many';
+
+/** The fields of `where` (design section 5), by their names in a filter. */
+const FIELDS: Readonly<Record<string, FilterField>> = {
+  entity: { column: 'entity', kind: 'text' },
+  recordId: { column: 'record_id', kind: 'text' },
+  event: { column: 'event', kind: 'event' },
+  byUser: { column: 'by_user', kind: 'nullable-text' },
+  at: { column: 'at', kind: 'time' },
+  isSystem: { column: 'is_system', kind: 'boolean' },
+};
+
+/** The fields of `orderBy`, by their names in a filter. */
+const SORTS: Readonly<Record<string, string>> = { at: 'at', revision: 'revision' };
+
+const ARITY: Readonly<Record<string, Arity>> = {
+  null: 0,
+  'not-null': 0,
+  true: 0,
+  false: 0,
+  eq: 1,
+  'not-eq': 1,
+  gt: 1,
+  gte: 1,
+  lt: 1,
+  lte: 1,
+  starts: 1,
+  'not-starts': 1,
+  ends: 1,
+  'not-ends': 1,
+  contains: 1,
+  'not-contains': 1,
+  between: 2,
+  'not-between': 2,
+  in: 'many',
+  'not-in': 'many',
+};
+
+const RANGE_OPS = ['eq', 'not-eq', 'gt', 'gte', 'lt', 'lte', 'between', 'not-between'];
+const TEXT_OPS = [
+  ...RANGE_OPS,
+  'in',
+  'not-in',
+  'starts',
+  'not-starts',
+  'ends',
+  'not-ends',
+  'contains',
+  'not-contains',
+];
+
+/**
+ * The operators per kind (`pag.2.5`): `matches` is left out (a pattern of the caller could make
+ * the database spend its time on one call); `null` only where the column may be empty.
+ */
+const OPS_OF: Readonly<Record<FieldKind, readonly string[]>> = {
+  text: TEXT_OPS,
+  'nullable-text': [...TEXT_OPS, 'null', 'not-null'],
+  event: ['eq', 'not-eq', 'in', 'not-in'],
+  time: RANGE_OPS,
+  boolean: ['eq', 'not-eq', 'true', 'false'],
+};
+
+/** An ISO 8601 time, as `date` of `@leyyo/core` reads it. */
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}([T ][\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
+
+/** The columns of an entry, in the order `HistoryStore` reads them. */
+const HISTORY_COLUMNS =
+  'id, entity, record_id, event, revision, at, by_client, by_user, by_actor, is_system, ' +
+  'isolation, trash_id, fields, "values"';
+
+/** The newest first; the id last, so two entries of the same time keep their place in pages. */
+const DEFAULT_ORDER = 'ORDER BY at DESC, revision DESC, id';
+
+/** The parameters of one statement, numbered (`$1`) on PostgreSQL, `?` on SQLite. */
+class ParamList {
+  readonly values: unknown[] = [];
+
+  constructor(private readonly _isNumbered: boolean) {}
+
+  /** Adds a value and answers its placeholder. */
+  add(value: unknown): string {
+    this.values.push(value);
+    return this._isNumbered ? `$${String(this.values.length)}` : '?';
+  }
+}
+
+/**
+ * Builds the statements of the history store for the database of its connection (PostgreSQL or
+ * SQLite), and turns a filter request into SQL: only the fields of the allow list, each operator
+ * checked against the field's kind and the number and type of its values, every value a
+ * parameter. Nothing from the caller reaches the SQL text unchecked (`pag.2.8`).
+ */
+export class HistorySql {
+  private readonly _isPostgres: boolean;
+
+  /**
+   * The statements for a connection of `tech`.
+   * @throws {DeveloperError} `leyyo.history.service.unsupported-database` for a database other than
+   * PostgreSQL or SQLite.
+   */
+  constructor(tech: string) {
+    if (tech !== 'postgres' && tech !== 'sqlite') {
+      throw new DeveloperError(
+        'leyyo.history.service.unsupported-database',
+        `The history store runs on PostgreSQL or SQLite, not on ${tech}`,
+        {
+          tech,
+          hint: 'The table comes from the migrations of src/assets/migrations/{postgres,sqlite}/main.',
+          fix: 'Attach the connection main with SqlPostgres (or SqlSqlite in tests).',
+        },
+      );
+    }
+    this._isPostgres = tech === 'postgres';
+  }
+
+  /** A boolean as the database keeps it: `true` / `false` on PostgreSQL, `1` / `0` on SQLite. */
+  bool(value: boolean): boolean | number {
+    return this._isPostgres ? value : Number(value);
+  }
+
+  /** The insert of one entry; a second copy of an event (same entity, record, revision, event) is dropped. */
+  insert(values: readonly unknown[]): HistoryStatement {
+    const params = new ParamList(this._isPostgres);
+    const placeholders = values.map((v) => params.add(v)).join(', ');
+    return {
+      sql:
+        'INSERT INTO histories (id, entity, record_id, event, revision, at, recorded_at, by_client, ' +
+        'by_user, by_actor, is_system, isolation, trash_id, fields, "values", correlation_id) ' +
+        `VALUES (${placeholders}) ON CONFLICT (entity, record_id, revision, event) DO NOTHING`,
+      params: params.values,
+    };
+  }
+
+  /** The conditions and the sort of the history of one record, the newest first. */
+  ofRecord(entity: string, recordId: string): HistoryQueryParts {
+    const params = new ParamList(this._isPostgres);
+    return {
+      where: `WHERE entity = ${params.add(entity)} AND record_id = ${params.add(recordId)}`,
+      orderBy: DEFAULT_ORDER,
+      params: params.values,
+    };
+  }
+
+  /**
+   * The conditions and the sort of a filter request: the search (`query`, in the entity, the
+   * record id, the event and the user, case-insensitive), the conditions joined with AND, and the
+   * sort (the newest first without one).
+   * @throws {BadRequestError} for a field, an operator, values or a direction the list does not take.
+   */
+  ofFilter(input: HttpFilterRequest): HistoryQueryParts {
+    const params = new ParamList(this._isPostgres);
+    const conditions = (input.where ?? []).map((c, index) => this._condition(c, index, params));
+    const query = input.query?.trim().toLowerCase() ?? '';
+    if (query !== '') {
+      const columns = ['entity', 'record_id', 'event', "COALESCE(by_user, '')"];
+      // One placeholder per column: SQLite's `?` takes one value each.
+      const matches = columns.map((c) => this._has(`lower(${c})`, params.add(query)));
+      conditions.push(`(${matches.join(' OR ')})`);
+    }
+    const orders = (input.orderBy ?? []).map((o, index) => this._order(o, index));
+    return {
+      where: conditions.length === 0 ? '' : `WHERE ${conditions.join(' AND ')}`,
+      orderBy: orders.length === 0 ? DEFAULT_ORDER : `ORDER BY ${orders.join(', ')}, id`,
+      params: params.values,
+    };
+  }
+
+  /** The page of a select: `LIMIT` and `OFFSET` as parameters after those of `parts`. */
+  page(parts: HistoryQueryParts, limit: number, offset: number): HistoryStatement {
+    const params = new ParamList(this._isPostgres);
+    for (const value of parts.params) {
+      params.add(value);
+    }
+    return {
+      sql:
+        `SELECT ${HISTORY_COLUMNS} FROM histories ${parts.where} ${parts.orderBy} ` +
+        `LIMIT ${params.add(limit)} OFFSET ${params.add(offset)}`,
+      params: params.values,
+    };
+  }
+
+  /** The number of entries that match `parts`. */
+  count(parts: HistoryQueryParts): HistoryStatement {
+    return {
+      sql: `SELECT COUNT(*) AS total FROM histories ${parts.where}`,
+      params: [...parts.params],
+    };
+  }
+
+  /** One condition, checked against the allow list. */
+  private _condition(c: HttpFilterCondition, index: number, params: ParamList): string {
+    const at = `where.${String(index)}`;
+    const field = Object.hasOwn(FIELDS, c.name) ? FIELDS[c.name] : undefined;
+    if (field === undefined) {
+      throw new BadRequestError({ field: `${at}.name`, value: c.name });
+    }
+    if (!OPS_OF[field.kind].includes(c.op)) {
+      throw new BadRequestError({ field: `${at}.op`, value: c.op });
+    }
+    const values = this._values(field.kind, c.op, c.values ?? []);
+    if (values === undefined) {
+      throw new BadRequestError({ field: `${at}.values`, op: c.op });
+    }
+    return this._sqlOf(field.column, c.op, values, params);
+  }
+
+  /**
+   * The values of a condition as the database compares them (a time as ISO 8601 in UTC, a boolean
+   * as the column keeps it); `undefined` when their number or their type does not fit.
+   */
+  private _values(kind: FieldKind, op: string, values: readonly unknown[]): unknown[] | undefined {
+    const arity = ARITY[op];
+    const isCountRight = arity === 'many' ? values.length > 0 : values.length === arity;
+    if (!isCountRight) {
+      return undefined;
+    }
+    const out: unknown[] = [];
+    for (const value of values) {
+      const checked = this._value(kind, value);
+      if (checked === undefined) {
+        return undefined;
+      }
+      out.push(checked);
+    }
+    return out;
+  }
+
+  /** One value of a condition, or `undefined` when it does not fit the kind. */
+  private _value(kind: FieldKind, value: unknown): unknown {
+    switch (kind) {
+      case 'text':
+      case 'nullable-text':
+        return typeof value === 'string' ? value : undefined;
+      case 'event':
+        return typeof value === 'string' && (HistoryEventItems as readonly string[]).includes(value)
+          ? value
+          : undefined;
+      case 'time': {
+        if (typeof value !== 'string' || !ISO_TIME.test(value.trim())) {
+          return undefined;
+        }
+        const time = new Date(value.trim());
+        return Number.isNaN(time.getTime()) ? undefined : time.toISOString();
+      }
+      case 'boolean':
+        return typeof value === 'boolean' ? this.bool(value) : undefined;
+    }
+  }
+
+  /** The SQL of a checked condition; `not-x` is the opposite of `x`, also for an empty column. */
+  private _sqlOf(
+    column: string,
+    op: string,
+    values: readonly unknown[],
+    params: ParamList,
+  ): string {
+    const [a, b] = values;
+    switch (op) {
+      case 'null':
+        return `${column} IS NULL`;
+      case 'true':
+        return `${column} = ${params.add(this.bool(true))}`;
+      case 'false':
+        return `${column} = ${params.add(this.bool(false))}`;
+      case 'eq':
+        return `${column} = ${params.add(a)}`;
+      case 'gt':
+        return `${column} > ${params.add(a)}`;
+      case 'gte':
+        return `${column} >= ${params.add(a)}`;
+      case 'lt':
+        return `${column} < ${params.add(a)}`;
+      case 'lte':
+        return `${column} <= ${params.add(a)}`;
+      case 'between':
+        return `${column} BETWEEN ${params.add(a)} AND ${params.add(b)}`;
+      case 'in':
+        return `${column} IN (${values.map((v) => params.add(v)).join(', ')})`;
+      case 'starts':
+        return `substr(${column}, 1, length(CAST(${params.add(a)} AS TEXT))) = ${params.add(a)}`;
+      case 'ends':
+        return (
+          `substr(${column}, length(${column}) - length(CAST(${params.add(a)} AS TEXT)) + 1) = ` +
+          params.add(a)
+        );
+      case 'contains':
+        return this._has(column, params.add(a));
+      default:
+        // `not-null` and the other `not-x`: the opposite of `x`; an empty column is never `x`.
+        return `NOT COALESCE((${this._sqlOf(column, op.slice('not-'.length), values, params)}), FALSE)`;
+    }
+  }
+
+  /** Whether `haystack` holds the text of the placeholder `needle`. */
+  private _has(haystack: string, needle: string): string {
+    return this._isPostgres
+      ? `strpos(${haystack}, ${needle}) > 0`
+      : `instr(${haystack}, ${needle}) > 0`;
+  }
+
+  /** One sort key, checked against the allow list. */
+  private _order(o: HttpFilterOrder, index: number): string {
+    const at = `orderBy.${String(index)}`;
+    const column = Object.hasOwn(SORTS, o.name) ? SORTS[o.name] : undefined;
+    if (column === undefined) {
+      throw new BadRequestError({ field: `${at}.name`, value: o.name });
+    }
+    if (o.direction !== 'asc' && o.direction !== 'desc') {
+      throw new BadRequestError({ field: `${at}.direction`, value: o.direction });
+    }
+    return `${column} ${o.direction.toUpperCase()}`;
+  }
+}

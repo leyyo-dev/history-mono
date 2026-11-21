@@ -1,0 +1,319 @@
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { fileURLToPath } from 'node:url';
+import { packageAssets } from '@leyyo/core';
+import { testMatch } from '@leyyo/core/testing';
+import { brokers } from '@leyyo/broker';
+import { BrokerMemory } from '@leyyo/broker/testing';
+import { entityNames, type EntityEventData } from '@leyyo/entity';
+import { HistoryRecordQuery, HistoryRemote } from '@leyyo/history-contracts';
+import type { HistoryEntry, HistoryEvent } from '@leyyo/history-types';
+import type { HttpReply } from '@leyyo/server';
+import { SqlSqlite } from '@leyyo/sql-sqlite';
+import { vitestKit } from '@leyyo/test/vitest';
+import { veloFactories, veloFqns, veloPeople } from '@leyyo/test-velo';
+import '../src/index.ts';
+
+type Json = Record<string, unknown>;
+
+const BIKE = veloFqns.bike;
+const ORDER = veloFqns.order;
+/** The assets of the service: its migrations. */
+const ASSETS = fileURLToPath(new URL('../src/assets', import.meta.url));
+/** A branch manager of Velo, who writes the records in these tests. */
+const DEFNE = veloPeople.find((p) => p.id === 'defne-yildirim')?.id ?? '';
+/** The client the staff works with. */
+const CLIENT = 'velo-backoffice';
+
+const app = vitestKit.useTestApp({
+  config: {
+    DEPLOY_ENV: 'test',
+    HISTORY_ENTITIES: `${BIKE};${ORDER}`,
+    HISTORY_REMOTE_BASE_URL: 'http://history.test/history-service',
+    SQL_MIGRATE_ON_START: 'true',
+  },
+  http: { contextPath: 'history-service' },
+  remote: true,
+  // The memory drivers: the setup of the application keeps what is attached before the start.
+  setup: () => {
+    packageAssets.useAppDir(ASSETS);
+    SqlSqlite.create().configure({ file: ':memory:' }).attach();
+    BrokerMemory.create().configure({}).attach();
+  },
+});
+
+/** The memory broker of the test. */
+const broker = (): BrokerMemory => {
+  const found = brokers.get();
+  assert.ok(found instanceof BrokerMemory);
+  return found;
+};
+
+/** A minute after the morning of the tests, `n` minutes later. */
+const minute = (n: number): string => new Date(Date.UTC(2026, 10, 20, 9, n)).toISOString();
+
+/** Publishes a record event as the outbox relay of leyyo/entity-mono does, and waits for it. */
+const publish = async (event: HistoryEvent, data: EntityEventData): Promise<void> => {
+  await broker().publish(entityNames.eventTopic(data.entity, event), {
+    key: `${data.entity}:${data.id}`,
+    data,
+  });
+  await broker().drain();
+};
+
+/** Sends a request to the application's in-memory server, below its context path. */
+const send = (method: 'GET' | 'POST', path: string, body?: Json): Promise<HttpReply> =>
+  app().inject({
+    method,
+    path: `/history-service${path}`,
+    ...(body === undefined ? {} : { body }),
+  });
+
+/** The list answer of a reply. */
+const listOf = (reply: HttpReply): { items: HistoryEntry[]; pagination: Json } => {
+  assert.equal(reply.status, 200, JSON.stringify(reply.body));
+  return reply.body as { items: HistoryEntry[]; pagination: Json };
+};
+
+/** The history of a record, as the route answers it. */
+const historyOf = async (
+  entity: string,
+  id: string,
+  query = '',
+): Promise<{ items: HistoryEntry[]; pagination: Json }> =>
+  listOf(await send('GET', `/histories/${entity}/${id}${query}`));
+
+/** A bike of Velo's catalog, written by Defne: created, updated, trashed, recovered, removed. */
+const bike = veloFactories.bikes.make();
+const lifecycleOf = (id: string): [HistoryEvent, EntityEventData][] => [
+  [
+    'record-created',
+    {
+      entity: BIKE,
+      id,
+      revision: 1,
+      at: minute(1),
+      by: [CLIENT, DEFNE],
+      isSystem: false,
+      values: { status: { after: 'in-stock' }, colour: { after: bike.colour } },
+    },
+  ],
+  [
+    'record-updated',
+    {
+      entity: BIKE,
+      id,
+      revision: 2,
+      at: minute(2),
+      by: [CLIENT, DEFNE],
+      isSystem: false,
+      fields: ['status'],
+      values: { status: { before: 'in-stock', after: 'sold' } },
+    },
+  ],
+  [
+    'record-trashed',
+    { entity: BIKE, id, revision: 3, at: minute(3), by: [CLIENT, DEFNE], trashId: 'trash-1' },
+  ],
+  [
+    'record-recovered',
+    { entity: BIKE, id, revision: 4, at: minute(4), by: [CLIENT, DEFNE], trashId: 'trash-1' },
+  ],
+  // The trash purge deletes it for good: a system write without a caller.
+  ['record-removed', { entity: BIKE, id, revision: 5, at: minute(5), by: [null], isSystem: true }],
+];
+
+describe('[1.1] the record events are kept', () => {
+  test('[1.1.1] the lifecycle of a bike ends up as its history, the newest first', async () => {
+    for (const [event, data] of lifecycleOf(bike.id)) {
+      await publish(event, data);
+    }
+    const { items, pagination } = await historyOf(BIKE, bike.id);
+    testMatch.same(
+      items.map((i) => i.event),
+      ['record-removed', 'record-recovered', 'record-trashed', 'record-updated', 'record-created'],
+    );
+    testMatch.same(pagination, { limit: 20, offset: 0, total: 5 });
+    const updated = items.find((i) => i.event === 'record-updated');
+    testMatch.like(updated, {
+      entity: BIKE,
+      recordId: bike.id,
+      revision: 2,
+      at: minute(2),
+      by: [CLIENT, DEFNE],
+      isSystem: false,
+      fields: ['status'],
+      values: { status: { before: 'in-stock', after: 'sold' } },
+    });
+    testMatch.like(items[0], { by: [null], isSystem: true });
+    assert.equal(items.find((i) => i.event === 'record-trashed')?.trashId, 'trash-1');
+  });
+
+  test('[1.1.2] a second copy of an event is kept once', async () => {
+    const other = veloFactories.bikes.make();
+    const [[event, data]] = lifecycleOf(other.id) as [[HistoryEvent, EntityEventData]];
+    await publish(event, data);
+    await publish(event, data);
+    const { items, pagination } = await historyOf(BIKE, other.id);
+    assert.equal(items.length, 1);
+    assert.equal(pagination['total'], 1);
+  });
+
+  test('[1.1.3] an event of another shape is skipped, the next one is kept', async () => {
+    const other = veloFactories.bikes.make();
+    await broker().publish(entityNames.eventTopic(BIKE, 'record-created'), {
+      data: { entity: BIKE, id: other.id },
+    });
+    await broker().drain();
+    assert.equal((await historyOf(BIKE, other.id)).items.length, 0);
+    const [[event, data]] = lifecycleOf(other.id) as [[HistoryEvent, EntityEventData]];
+    await publish(event, data);
+    assert.equal((await historyOf(BIKE, other.id)).items.length, 1);
+  });
+});
+
+describe('[1.2] the history of a record follows pag', () => {
+  test('[1.2.1] limit and offset cut the history', async () => {
+    const { items, pagination } = await historyOf(BIKE, bike.id, '?limit=2&offset=1');
+    testMatch.same(
+      items.map((i) => i.event),
+      ['record-recovered', 'record-trashed'],
+    );
+    testMatch.same(pagination, { limit: 2, offset: 1, total: 5 });
+  });
+
+  test('[1.2.2] a limit or an offset out of range is corrected, never refused', async () => {
+    const high = await historyOf(BIKE, bike.id, '?limit=500');
+    testMatch.same(high.pagination, { limit: 100, offset: 0, total: 5 });
+    const low = await historyOf(BIKE, bike.id, '?limit=0&offset=-5');
+    testMatch.same(low.pagination, { limit: 1, offset: 0, total: 5 });
+    assert.equal(low.items[0]?.event, 'record-removed');
+  });
+
+  test('[1.2.3] a record without events has an empty history', async () => {
+    const { items, pagination } = await historyOf(BIKE, 'bike-never-written');
+    assert.equal(items.length, 0);
+    testMatch.same(pagination, { limit: 20, offset: 0, total: 0 });
+  });
+});
+
+describe('[1.3] the filter', () => {
+  /** The answer of `POST /histories/filter`. */
+  const filter = (body: Json, query = ''): Promise<HttpReply> =>
+    send('POST', `/histories/filter${query}`, body);
+
+  test('[1.3.1] a field or an operator the list does not take is a 400', async () => {
+    const refused: Json[] = [
+      { where: [{ name: 'correlationId', op: 'eq', values: ['x'] }] },
+      { where: [{ name: 'isSystem', op: 'starts', values: ['t'] }] },
+      { where: [{ name: 'event', op: 'gt', values: ['record-created'] }] },
+      { where: [{ name: 'event', op: 'eq', values: ['record-exploded'] }] },
+      { where: [{ name: 'at', op: 'gte', values: ['yesterday'] }] },
+      { where: [{ name: 'entity', op: 'eq', values: [BIKE, ORDER] }] },
+      { where: [{ name: 'byUser', op: 'matches', values: ['*'] }] },
+      { orderBy: [{ name: 'id', direction: 'asc' }] },
+      { orderBy: [{ name: 'at', direction: 'up' }] },
+    ];
+    for (const body of refused) {
+      assert.equal((await filter(body)).status, 400, JSON.stringify(body));
+    }
+  });
+
+  test('[1.3.2] filters by the event and the time, sorted as asked', async () => {
+    const { items, pagination } = listOf(
+      await filter({
+        where: [
+          { name: 'entity', op: 'eq', values: [BIKE] },
+          { name: 'recordId', op: 'eq', values: [bike.id] },
+          {
+            name: 'event',
+            op: 'in',
+            values: ['record-trashed', 'record-recovered', 'record-removed'],
+          },
+          { name: 'at', op: 'between', values: [minute(3), '2026-11-20T09:04:59Z'] },
+        ],
+        orderBy: [{ name: 'at', direction: 'asc' }],
+      }),
+    );
+    testMatch.same(
+      items.map((i) => i.event),
+      ['record-trashed', 'record-recovered'],
+    );
+    assert.equal(pagination['total'], 2);
+  });
+
+  test('[1.3.3] filters by the writer: the system, a user, nobody known', async () => {
+    const base = [
+      { name: 'entity', op: 'starts', values: ['velo.catalog.'] },
+      { name: 'recordId', op: 'eq', values: [bike.id] },
+    ];
+    const system = listOf(await filter({ where: [...base, { name: 'isSystem', op: 'true' }] }));
+    testMatch.same(
+      system.items.map((i) => i.event),
+      ['record-removed'],
+    );
+    const nobody = listOf(await filter({ where: [...base, { name: 'byUser', op: 'null' }] }));
+    testMatch.same(
+      nobody.items.map((i) => i.event),
+      ['record-removed'],
+    );
+    const defne = listOf(
+      await filter({
+        where: [...base, { name: 'byUser', op: 'eq', values: [DEFNE] }],
+        orderBy: [{ name: 'revision', direction: 'asc' }],
+      }),
+    );
+    testMatch.same(
+      defne.items.map((i) => i.revision),
+      [1, 2, 3, 4],
+    );
+    const notDefne = listOf(
+      await filter({ where: [...base, { name: 'byUser', op: 'not-eq', values: [DEFNE] }] }),
+    );
+    assert.equal(notDefne.pagination['total'], 1);
+  });
+
+  test('[1.3.4] the search looks in the entity, the record, the event and the user', async () => {
+    const found = listOf(await filter({ query: 'YILDIRIM', where: [] }, '?limit=100'));
+    assert.ok(found.items.length >= 4);
+    assert.ok(found.items.every((i) => i.by[1] === DEFNE));
+  });
+});
+
+describe('[1.4] protected values', () => {
+  test('[1.4.1] a protected value comes back as it was stored, with isProtected', async () => {
+    const order = veloFactories.orders.make();
+    // A payload of @leyyo/protect, as entity-mono writes the value of a `@Pii` field.
+    const payload = JSON.stringify({ v: 1, k: 'key-2026', iv: 'aXY=', data: 'c2VjcmV0' });
+    await publish('record-created', {
+      entity: ORDER,
+      id: order.id,
+      revision: 1,
+      at: minute(10),
+      by: ['velo-web-shop', null, 'checkout'],
+      isolation: { branch: order.branch },
+      values: { email: { after: payload, isProtected: true }, total: { after: 1499 } },
+    });
+    const [entry] = (await historyOf(ORDER, order.id)).items;
+    testMatch.same(entry?.values, {
+      email: { after: payload, isProtected: true },
+      total: { after: 1499 },
+    });
+    testMatch.same(entry?.by, ['velo-web-shop', null, 'checkout']);
+    testMatch.same(entry?.isolation, { branch: order.branch });
+  });
+});
+
+describe('[1.5] the remote', () => {
+  test('[1.5.1] HistoryRemote reads the history of a record through the contract', async () => {
+    const remote = app().get(HistoryRemote);
+    const query = Object.assign(new HistoryRecordQuery(), { entity: BIKE, recordId: bike.id });
+    query.limit = 3;
+    const list = await remote.record(query);
+    testMatch.same(
+      list.items.map((i) => i.event),
+      ['record-removed', 'record-recovered', 'record-trashed'],
+    );
+    testMatch.same(list.pagination, { limit: 3, offset: 0, total: 5 });
+  });
+});

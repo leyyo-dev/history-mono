@@ -1,0 +1,9 @@
+{
+  "leyyo.history.HistoryEvent": {
+    "record-created": "Created",
+    "record-updated": "Updated",
+    "record-trashed": "Moved to the trash",
+    "record-recovered": "Recovered from the trash",
+    "record-removed": "Deleted for good"
+  }
+}
