@@ -35,7 +35,7 @@ const LARS = veloPeople.find((p) => p.id === 'lars-ostergaard')?.id ?? '';
 /** A minute of the morning of the tests. */
 const minute = (n: number): string => new Date(Date.UTC(2026, 10, 20, 9, n)).toISOString();
 
-describe.skipIf(env['host'] === undefined)('[4.1] PostgreSQL', () => {
+describe.skipIf(env['host'] === undefined)('PostgreSQL', () => {
   const app = vitestKit.useTestApp({
     config: { DEPLOY_ENV: 'test', HISTORY_ENTITIES: BIKE, SQL_MIGRATE_ON_START: 'true' },
     http: { contextPath: 'history-service' },
@@ -73,7 +73,7 @@ describe.skipIf(env['host'] === undefined)('[4.1] PostgreSQL', () => {
   const filter = (body: Json): Promise<HttpReply> =>
     app().inject({ method: 'POST', path: '/history-service/histories/filter', body });
 
-  test('[4.1.1] the events of a bike are kept once each and read back as they came', async () => {
+  test('[history-t24] the events of a bike are kept once each and read back as they came', async () => {
     const bike = veloFactories.bikes.make();
     const payload = JSON.stringify({ v: 1, k: 'key-2026', data: 'ZnJhbWU=' });
     const created: EntityEventData = {

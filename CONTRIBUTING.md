@@ -39,8 +39,8 @@ package's `src/namespace.ts` (`FQN.of('X')`): `leyyo.history` in `contracts`,
 
 ## Tests
 
-- Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids
-  (`[1.1.2] ...`); the data comes from Velo, the made-up bicycle shop of `@leyyo/test-velo`
+- Vitest; tests live in each package's `test/` folder as `*.test.ts`, named by their id
+  (`[history-t12] ...`, numbers from `commands/next-id.cjs` of leyyo/common-mono); the data comes from Velo, the made-up bicycle shop of `@leyyo/test-velo`
   ([Velo is made up](https://github.com/leyyonet/test-mono/blob/main/docs/velo.md)).
 - The service is tested with the test kit (`@leyyo/test`): SQLite in memory and the memory
   broker, no port and no network.

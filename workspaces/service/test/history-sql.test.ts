@@ -17,8 +17,8 @@ const condition = (name: string, op: string, values?: unknown[]): HttpFilterCond
 const filterOf = (...where: HttpFilterCondition[]): HttpFilterRequest =>
   Object.assign(new HttpFilterRequest(), { where });
 
-describe('[2.1] the statements of a database', () => {
-  test('[2.1.1] only PostgreSQL and SQLite are taken', () => {
+describe('the statements of a database', () => {
+  test('[history-t20] only PostgreSQL and SQLite are taken', () => {
     assert.throws(
       () => new HistorySql('mysql'),
       (e: unknown) =>
@@ -26,7 +26,7 @@ describe('[2.1] the statements of a database', () => {
     );
   });
 
-  test('[2.1.2] PostgreSQL numbers its parameters and keeps booleans; SQLite takes ? and 1 / 0', () => {
+  test('[history-t21] PostgreSQL numbers its parameters and keeps booleans; SQLite takes ? and 1 / 0', () => {
     const pg = new HistorySql('postgres');
     const insert = pg.insert(Array.from({ length: 16 }, (_, i) => i));
     assert.match(insert.sql, /VALUES \(\$1, \$2, .*\$16\) ON CONFLICT/);
@@ -36,7 +36,7 @@ describe('[2.1] the statements of a database', () => {
     assert.equal(sqlite.bool(true), 1);
   });
 
-  test('[2.1.3] the page takes its limit and offset after the parameters of the filter', () => {
+  test('[history-t22] the page takes its limit and offset after the parameters of the filter', () => {
     const pg = new HistorySql('postgres');
     const parts = pg.ofFilter(filterOf(condition('entity', 'starts', ['velo.'])));
     const page = pg.page(parts, 20, 40);
@@ -45,7 +45,7 @@ describe('[2.1] the statements of a database', () => {
     testMatch.same(pg.count(parts).params, ['velo.', 'velo.']);
   });
 
-  test('[2.1.4] every value is a parameter, a time is kept in UTC, the opposite holds for an empty column', () => {
+  test('[history-t23] every value is a parameter, a time is kept in UTC, the opposite holds for an empty column', () => {
     const sqlite = new HistorySql('sqlite');
     const parts = sqlite.ofFilter(
       filterOf(

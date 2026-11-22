@@ -9,8 +9,8 @@ import {
   type HistoryValue,
 } from '@leyyo/history-types';
 
-describe('[1.1] the record events', () => {
-  test('[1.1.1] are the five lifecycle events of a record, in their order', () => {
+describe('the record events', () => {
+  test('[history-t27] are the five lifecycle events of a record, in their order', () => {
     testMatch.same(HistoryEventItems, [
       'record-created',
       'record-updated',
@@ -22,8 +22,8 @@ describe('[1.1] the record events', () => {
   });
 });
 
-describe('[1.2] an entry', () => {
-  test('[1.2.1] says who wrote it as a system user and keeps the values with their sides', () => {
+describe('an entry', () => {
+  test('[history-t28] says who wrote it as a system user and keeps the values with their sides', () => {
     expectTypeOf<HistoryEntry['by']>().toEqualTypeOf<SysUser>();
     expectTypeOf<HistoryValue>().toEqualTypeOf<{
       before?: unknown;
@@ -32,7 +32,7 @@ describe('[1.2] an entry', () => {
     }>();
   });
 
-  test('[1.2.2] the list answer is the items and their pagination', () => {
+  test('[history-t29] the list answer is the items and their pagination', () => {
     expectTypeOf<HistoryList['items']>().toEqualTypeOf<HistoryEntry[]>();
     expectTypeOf<HistoryList['pagination']>().toHaveProperty('total');
   });

@@ -123,8 +123,8 @@ const lifecycleOf = (id: string): [HistoryEvent, EntityEventData][] => [
   ['record-removed', { entity: BIKE, id, revision: 5, at: minute(5), by: [null], isSystem: true }],
 ];
 
-describe('[1.1] the record events are kept', () => {
-  test('[1.1.1] the lifecycle of a bike ends up as its history, the newest first', async () => {
+describe('the record events are kept', () => {
+  test('[history-t8] the lifecycle of a bike ends up as its history, the newest first', async () => {
     for (const [event, data] of lifecycleOf(bike.id)) {
       await publish(event, data);
     }
@@ -149,7 +149,7 @@ describe('[1.1] the record events are kept', () => {
     assert.equal(items.find((i) => i.event === 'record-trashed')?.trashId, 'trash-1');
   });
 
-  test('[1.1.2] a second copy of an event is kept once', async () => {
+  test('[history-t9] a second copy of an event is kept once', async () => {
     const other = veloFactories.bikes.make();
     const [[event, data]] = lifecycleOf(other.id) as [[HistoryEvent, EntityEventData]];
     await publish(event, data);
@@ -159,7 +159,7 @@ describe('[1.1] the record events are kept', () => {
     assert.equal(pagination['total'], 1);
   });
 
-  test('[1.1.3] an event of another shape is skipped, the next one is kept', async () => {
+  test('[history-t10] an event of another shape is skipped, the next one is kept', async () => {
     const other = veloFactories.bikes.make();
     await broker().publish(entityNames.eventTopic(BIKE, 'record-created'), {
       data: { entity: BIKE, id: other.id },
@@ -172,8 +172,8 @@ describe('[1.1] the record events are kept', () => {
   });
 });
 
-describe('[1.2] the history of a record follows pag', () => {
-  test('[1.2.1] limit and offset cut the history', async () => {
+describe('the history of a record follows pag', () => {
+  test('[history-t11] limit and offset cut the history', async () => {
     const { items, pagination } = await historyOf(BIKE, bike.id, '?limit=2&offset=1');
     testMatch.same(
       items.map((i) => i.event),
@@ -182,7 +182,7 @@ describe('[1.2] the history of a record follows pag', () => {
     testMatch.same(pagination, { limit: 2, offset: 1, total: 5 });
   });
 
-  test('[1.2.2] a limit or an offset out of range is corrected, never refused', async () => {
+  test('[history-t12] a limit or an offset out of range is corrected, never refused', async () => {
     const high = await historyOf(BIKE, bike.id, '?limit=500');
     testMatch.same(high.pagination, { limit: 100, offset: 0, total: 5 });
     const low = await historyOf(BIKE, bike.id, '?limit=0&offset=-5');
@@ -190,19 +190,19 @@ describe('[1.2] the history of a record follows pag', () => {
     assert.equal(low.items[0]?.event, 'record-removed');
   });
 
-  test('[1.2.3] a record without events has an empty history', async () => {
+  test('[history-t13] a record without events has an empty history', async () => {
     const { items, pagination } = await historyOf(BIKE, 'bike-never-written');
     assert.equal(items.length, 0);
     testMatch.same(pagination, { limit: 20, offset: 0, total: 0 });
   });
 });
 
-describe('[1.3] the filter', () => {
+describe('the filter', () => {
   /** The answer of `POST /histories/filter`. */
   const filter = (body: Json, query = ''): Promise<HttpReply> =>
     send('POST', `/histories/filter${query}`, body);
 
-  test('[1.3.1] a field or an operator the list does not take is a 400', async () => {
+  test('[history-t14] a field or an operator the list does not take is a 400', async () => {
     const refused: Json[] = [
       { where: [{ name: 'correlationId', op: 'eq', values: ['x'] }] },
       { where: [{ name: 'isSystem', op: 'starts', values: ['t'] }] },
@@ -219,7 +219,7 @@ describe('[1.3] the filter', () => {
     }
   });
 
-  test('[1.3.2] filters by the event and the time, sorted as asked', async () => {
+  test('[history-t15] filters by the event and the time, sorted as asked', async () => {
     const { items, pagination } = listOf(
       await filter({
         where: [
@@ -242,7 +242,7 @@ describe('[1.3] the filter', () => {
     assert.equal(pagination['total'], 2);
   });
 
-  test('[1.3.3] filters by the writer: the system, a user, nobody known', async () => {
+  test('[history-t16] filters by the writer: the system, a user, nobody known', async () => {
     const base = [
       { name: 'entity', op: 'starts', values: ['velo.catalog.'] },
       { name: 'recordId', op: 'eq', values: [bike.id] },
@@ -273,15 +273,15 @@ describe('[1.3] the filter', () => {
     assert.equal(notDefne.pagination['total'], 1);
   });
 
-  test('[1.3.4] the search looks in the entity, the record, the event and the user', async () => {
+  test('[history-t17] the search looks in the entity, the record, the event and the user', async () => {
     const found = listOf(await filter({ query: 'YILDIRIM', where: [] }, '?limit=100'));
     assert.ok(found.items.length >= 4);
     assert.ok(found.items.every((i) => i.by[1] === DEFNE));
   });
 });
 
-describe('[1.4] protected values', () => {
-  test('[1.4.1] a protected value comes back as it was stored, with isProtected', async () => {
+describe('protected values', () => {
+  test('[history-t18] a protected value comes back as it was stored, with isProtected', async () => {
     const order = veloFactories.orders.make();
     // A payload of @leyyo/protect, as entity-mono writes the value of a `@Pii` field.
     const payload = JSON.stringify({ v: 1, k: 'key-2026', iv: 'aXY=', data: 'c2VjcmV0' });
@@ -304,8 +304,8 @@ describe('[1.4] protected values', () => {
   });
 });
 
-describe('[1.5] the remote', () => {
-  test('[1.5.1] HistoryRemote reads the history of a record through the contract', async () => {
+describe('the remote', () => {
+  test('[history-t19] HistoryRemote reads the history of a record through the contract', async () => {
     const remote = app().get(HistoryRemote);
     const query = Object.assign(new HistoryRecordQuery(), { entity: BIKE, recordId: bike.id });
     query.limit = 3;

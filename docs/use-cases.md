@@ -63,3 +63,5 @@ event and a second copy is dropped; entries are read by their time and revision,
 arrival does not matter. The store is plain SQL with migrations, so the table is the same on
 PostgreSQL in production and SQLite in the tests, and the filter checks every name and operator
 against an allow list before anything reaches a statement.
+
+**history-u5**
