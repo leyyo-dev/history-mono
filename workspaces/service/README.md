@@ -100,7 +100,7 @@ GET  http://localhost:7252/history-service/histories/velo.catalog.Bike/bike-1?li
 POST http://localhost:7252/history-service/histories/filter?limit=20   {"where":[{"name":"event","op":"eq","values":["record-updated"]}]}
 ```
 
-The routes have no permissions yet (`docs/todo.md`): run it only behind the gateway or on a
+The routes have no permissions yet (`docs/todo.md` of leyyo/common-mono): run it only behind the gateway or on a
 developer machine.
 
 ## Tests
