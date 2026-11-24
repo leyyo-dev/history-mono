@@ -4,7 +4,7 @@ The reasons behind features, written down when they were decided, so the example
 and the getting-started guide (Phase 6 of leyyo/common-mono `todo.md`) can tell the story behind
 each API. One section per feature: the situation, what NestJS does, what Leyyo offers, what it
 brings and why it is shaped this way. The examples come from Velo, a made-up bicycle shop chain
-([Velo is made up](https://github.com/leyyonet/test-mono/blob/main/docs/velo.md)).
+([Velo is made up](https://github.com/leyyo-dev/test-mono/blob/main/docs/velo.md)).
 
 ## What happened to a record, when, and by whom (2026-11-20)
 

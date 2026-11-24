@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/history-service",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "The history service: listens to the record events of entity-mono, keeps them append-only in SQL and serves them",
   "keywords": [
     "leyyo",
@@ -10,13 +10,13 @@
     "x-bare-app",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/history-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/history-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/history-mono/issues"
+    "url": "https://github.com/leyyo-dev/history-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/history-mono.git",
+    "url": "git+https://github.com/leyyo-dev/history-mono.git",
     "directory": "workspaces/service"
   },
   "license": "ISC",

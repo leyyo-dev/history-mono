@@ -107,7 +107,7 @@ developer machine.
 
 The tests run on the test kit (`@leyyo/test`) with SQLite in memory and the memory broker, and
 draw their bikes, orders and staff from Velo, the made-up bicycle shop of `@leyyo/test-velo`
-([Velo is made up](https://github.com/leyyonet/test-mono/blob/main/docs/velo.md)): the events of
+([Velo is made up](https://github.com/leyyo-dev/test-mono/blob/main/docs/velo.md)): the events of
 a bike published on the broker end up as its history, a second copy is kept once, the paging and
 the filter follow `pag`, a protected value comes back as it was stored, and `HistoryRemote` reads
 the history through the contract (`remote: true`). `test/postgres.test.ts` runs the same store on

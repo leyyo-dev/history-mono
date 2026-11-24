@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/history-contracts",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "The contract of the history API (HistoryApi) and its remote, for the services that read the history",
   "keywords": [
     "leyyo",
@@ -10,13 +10,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/history-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/history-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/history-mono/issues"
+    "url": "https://github.com/leyyo-dev/history-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/history-mono.git",
+    "url": "git+https://github.com/leyyo-dev/history-mono.git",
     "directory": "workspaces/contracts"
   },
   "license": "ISC",
