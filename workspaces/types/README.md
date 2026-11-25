@@ -44,12 +44,12 @@ instead of writing them again (`web.1.2`).
 import { HistoryEventItems, type HistoryEntry, type HistoryList } from '@leyyo/history-types';
 ```
 
-| Name                                | What it is                                                                                                                     |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `HistoryEvent`, `HistoryEventItems` | `record-created`, `record-updated`, `record-trashed`, `record-recovered`, `record-removed`                                     |
-| `HistoryEntry`                      | one entry: `id`, `entity`, `recordId`, `event`, `revision`, `at`, `by`, `isSystem`, `isolation`, `trashId`, `fields`, `values` |
-| `HistoryValue`                      | an `@InHistory` field: `before`, `after`, `isProtected`                                                                        |
-| `HistoryList`                       | the answer of the routes, `{ items, pagination }` (`ListResponse` of `@leyyo/entity-types`)                                    |
+| Name                                | What it is                                                                                                                                      |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HistoryEvent`, `HistoryEventItems` | `record-created`, `record-updated`, `record-trashed`, `record-recovered`, `record-removed`                                                      |
+| `HistoryEntry`                      | one entry: `id`, `entity`, `recordId`, `event`, `revision`, `at`, `by`, `isSystem`, `isolation`, `trashId`, `fields`, `values`, `correlationId` |
+| `HistoryValue`                      | an `@InHistory` field: `before`, `after`, `isProtected`                                                                                         |
+| `HistoryList`                       | the answer of the routes, `{ items, pagination }` (`ListResponse` of `@leyyo/entity-types`)                                                     |
 
 - `by` is the `SysUser` of `@leyyo/entity-types`, `[client, user, actor]`; `[null]` when nothing
   was known (a job without a caller).

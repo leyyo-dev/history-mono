@@ -42,6 +42,12 @@ export interface HistoryEntry {
   fields?: string[];
   /** The `@InHistory` fields by name: their values, before and after. */
   values?: Record<string, HistoryValue>;
+  /**
+   * The correlation id of the request that wrote the record, as the event carried it (the
+   * `correlation-id` header of the broker); missing when the event had none. It ties the entry to
+   * the logs and traces of that request.
+   */
+  correlationId?: string;
 }
 
 /** The answer of the history routes: the entries and how the list was cut (`pag`). */

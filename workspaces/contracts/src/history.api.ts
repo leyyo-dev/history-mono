@@ -46,6 +46,8 @@ export class HistoryEntryDto implements HistoryEntry {
   @Field('string[] | undefined') fields?: string[];
   @Field('Record<string, leyyo.history.HistoryValue> | undefined')
   values?: Record<string, HistoryValueDto>;
+  /** The correlation id of the request that wrote the record; missing when the event had none. */
+  @Field('string | undefined') correlationId?: string;
 }
 
 /** The record whose history is read, and the page of it. */
@@ -60,8 +62,9 @@ export class HistoryRecordQuery extends PageQuery {
 /**
  * The entries to find: `limit` and `offset` in the query; the search, the conditions and the sort
  * in the body (`pag`). Conditions on `entity`, `recordId`, `event`, `byUser` (texts), `at` (ISO
- * 8601 times) and `isSystem` (a boolean); sorts on `at` and `revision`. Any other name, or an
- * operator the field's type does not take, is a 400.
+ * 8601 times), `isSystem` (a boolean) and `correlationId` (`eq`, `in`); sorts on `at` and
+ * `revision`. Any other name, or an operator the field's type does not take, is a 400
+ * `BadRequestError` whose params name the refused path (`field`: `where.0.op`) and `value`.
  * @see ISO 8601
  */
 @Fqn('leyyo.history.HistoryFilter')

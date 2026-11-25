@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/history-service",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "The history service: listens to the record events of entity-mono, keeps them append-only in SQL and serves them",
   "keywords": [
     "leyyo",
@@ -24,6 +24,14 @@
     "name": "Mustafa Yelmer"
   },
   "type": "module",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": {
+      "@leyyo/history-mono": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
   "engines": {
     "node": ">=26"
   },
@@ -46,6 +54,7 @@
     "x:type": "tsc --noEmit"
   },
   "devDependencies": {
+    "@leyyo/protect": "^2.0.7",
     "@leyyo/sql-sqlite": "^2.0.9",
     "@leyyo/test": "^2.0.13",
     "@leyyo/test-velo": "^2.0.14"
@@ -66,7 +75,7 @@
     "@leyyo/http": "^2.0.16",
     "@leyyo/server": "^2.0.11",
     "@leyyo/server-node": "^2.0.1",
-    "@leyyo/sql": "^2.0.9",
+    "@leyyo/sql": "^2.0.19",
     "@leyyo/sql-migrate": "^2.0.4",
     "@leyyo/sql-postgres": "^2.0.9"
   }

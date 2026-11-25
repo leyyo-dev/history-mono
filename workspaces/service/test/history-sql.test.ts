@@ -1,8 +1,8 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { DeveloperError } from '@leyyo/core';
+import { BadRequestError, DeveloperError } from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
-import { HttpFilterCondition, HttpFilterRequest } from '@leyyo/common-http';
+import { HttpFilterCondition, HttpFilterOrder, HttpFilterRequest } from '@leyyo/common-http';
 import { HistorySql } from '../src/history/history-sql.ts';
 
 /** A condition as the pipeline builds it from a body. */
@@ -58,5 +58,59 @@ describe('the statements of a database', () => {
     assert.match(parts.where, /NOT COALESCE\(\(by_user IN \(\?\)\), FALSE\)/);
     testMatch.same(parts.params, ["x'); DROP TABLE histories; --", '2026-11-20T09:00:00.000Z', 0]);
     assert.equal(parts.orderBy, 'ORDER BY at DESC, revision DESC, id');
+  });
+
+  test('[history-t31] a refusal is a BadRequestError whose message names the problem, its params keep the path', () => {
+    const sql = new HistorySql('sqlite');
+    const refuses = (input: HttpFilterRequest, message: RegExp, field: string): void => {
+      assert.throws(
+        () => sql.ofFilter(input),
+        (e: unknown) =>
+          e instanceof BadRequestError && message.test(e.message) && e.params['field'] === field,
+      );
+    };
+    refuses(
+      filterOf(condition('byClient', 'eq', ['x'])),
+      /^where\.0\.name is not a field the filter takes; it takes entity, recordId, .*correlationId$/,
+      'where.0.name',
+    );
+    refuses(
+      filterOf(condition('isSystem', 'starts', ['t'])),
+      /^where\.0\.op is not an operator of isSystem; it takes eq, not-eq, true, false$/,
+      'where.0.op',
+    );
+    refuses(
+      filterOf(condition('correlationId', 'contains', ['x'])),
+      /^where\.0\.op is not an operator of correlationId; it takes eq, in$/,
+      'where.0.op',
+    );
+    refuses(
+      filterOf(condition('at', 'gte', ['yesterday'])),
+      /^where\.0\.values do not fit gte on at: one value, ISO 8601 times$/,
+      'where.0.values',
+    );
+    refuses(
+      filterOf(condition('event', 'in', [])),
+      /^where\.0\.values do not fit in on event: one or more values, events of HistoryEvent$/,
+      'where.0.values',
+    );
+    refuses(
+      Object.assign(new HttpFilterRequest(), {
+        orderBy: [Object.assign(new HttpFilterOrder(), { name: 'at', direction: 'up' })],
+      }),
+      /^orderBy\.0\.direction is asc or desc$/,
+      'orderBy.0.direction',
+    );
+  });
+
+  test('[history-t33] the correlation id is found by eq and in, as parameters', () => {
+    const pg = new HistorySql('postgres');
+    const parts = pg.ofFilter(filterOf(condition('correlationId', 'in', ['req-1', 'req-2'])));
+    assert.equal(parts.where, 'WHERE correlation_id IN ($1, $2)');
+    testMatch.same(parts.params, ['req-1', 'req-2']);
+    assert.equal(
+      pg.ofFilter(filterOf(condition('correlationId', 'eq', ['req-1']))).where,
+      'WHERE correlation_id = $1',
+    );
   });
 });

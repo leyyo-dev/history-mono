@@ -44,7 +44,8 @@ in SQL and serves them through `HistoryApi` of `@leyyo/history-contracts`. A Ley
   (`entityNames.eventTopic(fqn, event)` of `@leyyo/entity`: `velo.catalog.bike.record-created`,
   ...) as one consumer of the purpose `history` (the group `history-service.history`), from the
   oldest message the broker keeps for a new group (`HISTORY_FROM_BEGINNING`).
-- Each event becomes a row of `histories` (`HistoryStore`). Delivery is at least once: a row is
+- Each event becomes a row of `histories` (`HistoryStore`), with the correlation id of its
+  `correlation-id` header, answered as `correlationId` and filtered with `eq` / `in`. Delivery is at least once: a row is
   unique by `(entity, record_id, revision, event)` and a second copy is dropped
   (`INSERT ... ON CONFLICT ... DO NOTHING`). Data of another shape is logged and skipped. An
   event without a time takes the time it is kept.
@@ -69,7 +70,7 @@ keeps the order of the events of one record (their key is the record's URN) and 
 for a new group to read from the beginning.
 
 The table comes from the migrations of `@leyyo/sql-migrate` in `src/assets/migrations/postgres/main`
-and `src/assets/migrations/sqlite/main` (`V001__histories.sql`), run at start with
+and `src/assets/migrations/sqlite/main` (`V001__histories.sql`, `V002__histories_correlation.sql`), run at start with
 `SQL_MIGRATE_ON_START=true` or by `leyyo run sql.migrate`.
 
 ## Configuration

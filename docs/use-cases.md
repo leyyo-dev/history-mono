@@ -53,6 +53,9 @@ POST /history-service/histories/filter?limit=20
   event is written with the record, not by the code around it.
 - One place and one shape for the history of every entity of every service, read through one
   contract (`HistoryRemote`) or by a front end with the shapes of `@leyyo/history-types`.
+- Every entry carries the correlation id of the request that wrote it (`correlationId`), and the
+  filter finds all entries of one request (`correlationId` with `eq` or `in`): an entry leads to
+  the logs and traces of that request, a request to every record it changed.
 - A personal value (`@Pii`, `@Encrypted`) stays protected in the history too: it is kept as the
   payload entity-mono wrote, never in clear.
 

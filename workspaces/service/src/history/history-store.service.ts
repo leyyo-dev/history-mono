@@ -23,6 +23,7 @@ interface HistoryRow {
   readonly trash_id: string | null;
   readonly fields: string | null;
   readonly values: string | null;
+  readonly correlation_id: string | null;
 }
 
 /**
@@ -121,6 +122,7 @@ export class HistoryStore {
       ...(row.trash_id === null ? {} : { trashId: row.trash_id }),
       ...(fields === undefined ? {} : { fields }),
       ...(values === undefined ? {} : { values }),
+      ...(row.correlation_id === null ? {} : { correlationId: row.correlation_id }),
     };
   }
 

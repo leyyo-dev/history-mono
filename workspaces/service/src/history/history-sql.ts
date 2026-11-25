@@ -18,7 +18,7 @@ export interface HistoryQueryParts {
 }
 
 /** How a field is filtered: its values and its operators. */
-type FieldKind = 'text' | 'nullable-text' | 'event' | 'time' | 'boolean';
+type FieldKind = 'text' | 'nullable-text' | 'event' | 'time' | 'boolean' | 'id';
 
 /** A field a filter may name, with its column. */
 interface FilterField {
@@ -37,7 +37,11 @@ const FIELDS: Readonly<Record<string, FilterField>> = {
   byUser: { column: 'by_user', kind: 'nullable-text' },
   at: { column: 'at', kind: 'time' },
   isSystem: { column: 'is_system', kind: 'boolean' },
+  correlationId: { column: 'correlation_id', kind: 'id' },
 };
+
+/** The names of `FIELDS`, for the message of a refused name. */
+const FIELD_NAMES = Object.keys(FIELDS).join(', ');
 
 /** The fields of `orderBy`, by their names in a filter. */
 const SORTS: Readonly<Record<string, string>> = { at: 'at', revision: 'revision' };
@@ -80,7 +84,8 @@ const TEXT_OPS = [
 
 /**
  * The operators per kind (`pag.2.5`): `matches` is left out (a pattern of the caller could make
- * the database spend its time on one call); `null` only where the column may be empty.
+ * the database spend its time on one call); `null` only where the column may be empty; an id
+ * (the correlation id) is found by its value only, `eq` and `in`, on its index.
  */
 const OPS_OF: Readonly<Record<FieldKind, readonly string[]>> = {
   text: TEXT_OPS,
@@ -88,6 +93,24 @@ const OPS_OF: Readonly<Record<FieldKind, readonly string[]>> = {
   event: ['eq', 'not-eq', 'in', 'not-in'],
   time: RANGE_OPS,
   boolean: ['eq', 'not-eq', 'true', 'false'],
+  id: ['eq', 'in'],
+};
+
+/** How many values an operator takes, in the message of a refusal. */
+const COUNT_OF: Readonly<Record<string, string>> = {
+  '1': 'one value',
+  '2': 'two values',
+  many: 'one or more values',
+};
+
+/** What the values of a kind are, in the message of a refusal. */
+const TYPE_OF: Readonly<Record<FieldKind, string>> = {
+  text: 'texts',
+  'nullable-text': 'texts',
+  id: 'texts',
+  event: 'events of HistoryEvent',
+  time: 'ISO 8601 times',
+  boolean: 'booleans',
 };
 
 /** An ISO 8601 time, as `date` of `@leyyo/core` reads it. */
@@ -96,7 +119,7 @@ const ISO_TIME = /^\d{4}-\d{2}-\d{2}([T ][\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
 /** The columns of an entry, in the order `HistoryStore` reads them. */
 const HISTORY_COLUMNS =
   'id, entity, record_id, event, revision, at, by_client, by_user, by_actor, is_system, ' +
-  'isolation, trash_id, fields, "values"';
+  'isolation, trash_id, fields, "values", correlation_id';
 
 /** The newest first; the id last, so two entries of the same time keep their place in pages. */
 const DEFAULT_ORDER = 'ORDER BY at DESC, revision DESC, id';
@@ -222,14 +245,24 @@ export class HistorySql {
     const at = `where.${String(index)}`;
     const field = Object.hasOwn(FIELDS, c.name) ? FIELDS[c.name] : undefined;
     if (field === undefined) {
-      throw new BadRequestError({ field: `${at}.name`, value: c.name });
+      throw new BadRequestError(
+        `${at}.name is not a field the filter takes; it takes ${FIELD_NAMES}`,
+        { field: `${at}.name`, value: c.name },
+      );
     }
-    if (!OPS_OF[field.kind].includes(c.op)) {
-      throw new BadRequestError({ field: `${at}.op`, value: c.op });
+    const ops = OPS_OF[field.kind];
+    if (!ops.includes(c.op)) {
+      throw new BadRequestError(
+        `${at}.op is not an operator of ${c.name}; it takes ${ops.join(', ')}`,
+        { field: `${at}.op`, value: c.op },
+      );
     }
     const values = this._values(field.kind, c.op, c.values ?? []);
     if (values === undefined) {
-      throw new BadRequestError({ field: `${at}.values`, op: c.op });
+      throw new BadRequestError(
+        `${at}.values do not fit ${c.op} on ${c.name}: ${this._expected(field.kind, c.op)}`,
+        { field: `${at}.values`, op: c.op },
+      );
     }
     return this._sqlOf(field.column, c.op, values, params);
   }
@@ -260,6 +293,7 @@ export class HistorySql {
     switch (kind) {
       case 'text':
       case 'nullable-text':
+      case 'id':
         return typeof value === 'string' ? value : undefined;
       case 'event':
         return typeof value === 'string' && (HistoryEventItems as readonly string[]).includes(value)
@@ -321,6 +355,12 @@ export class HistorySql {
     }
   }
 
+  /** What the values of `op` on a field of `kind` must be, for the message of a refusal. */
+  private _expected(kind: FieldKind, op: string): string {
+    const arity = ARITY[op];
+    return arity === 0 ? 'no value' : `${COUNT_OF[String(arity)] ?? ''}, ${TYPE_OF[kind]}`;
+  }
+
   /** Whether `haystack` holds the text of the placeholder `needle`. */
   private _has(haystack: string, needle: string): string {
     return this._isPostgres
@@ -333,10 +373,16 @@ export class HistorySql {
     const at = `orderBy.${String(index)}`;
     const column = Object.hasOwn(SORTS, o.name) ? SORTS[o.name] : undefined;
     if (column === undefined) {
-      throw new BadRequestError({ field: `${at}.name`, value: o.name });
+      throw new BadRequestError(
+        `${at}.name is not a field the list is sorted by; it takes ${Object.keys(SORTS).join(', ')}`,
+        { field: `${at}.name`, value: o.name },
+      );
     }
     if (o.direction !== 'asc' && o.direction !== 'desc') {
-      throw new BadRequestError({ field: `${at}.direction`, value: o.direction });
+      throw new BadRequestError(`${at}.direction is asc or desc`, {
+        field: `${at}.direction`,
+        value: o.direction,
+      });
     }
     return `${column} ${o.direction.toUpperCase()}`;
   }

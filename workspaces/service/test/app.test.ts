@@ -1,12 +1,15 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { packageAssets } from '@leyyo/core';
+import { asl, packageAssets } from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
 import { brokers } from '@leyyo/broker';
 import { BrokerMemory } from '@leyyo/broker/testing';
 import { entityNames, type EntityEventData } from '@leyyo/entity';
 import { HistoryRecordQuery, HistoryRemote } from '@leyyo/history-contracts';
+import { dataProtection } from '@leyyo/protect';
+import { MemoryKeyStore } from '@leyyo/protect/testing';
 import type { HistoryEntry, HistoryEvent } from '@leyyo/history-types';
 import type { HttpReply } from '@leyyo/server';
 import { SqlSqlite } from '@leyyo/sql-sqlite';
@@ -31,6 +34,8 @@ const app = vitestKit.useTestApp({
     HISTORY_ENTITIES: `${BIKE};${ORDER}`,
     HISTORY_REMOTE_BASE_URL: 'http://history.test/history-service',
     SQL_MIGRATE_ON_START: 'true',
+    // The key ring of the protected values that entity-mono writes (`@Pii`, `@Encrypted`).
+    PROTECT_MASTER_KEYS: randomBytes(32).toString('base64'),
   },
   http: { contextPath: 'history-service' },
   remote: true,
@@ -39,6 +44,7 @@ const app = vitestKit.useTestApp({
     packageAssets.useAppDir(ASSETS);
     SqlSqlite.create().configure({ file: ':memory:' }).attach();
     BrokerMemory.create().configure({}).attach();
+    dataProtection.configure({ store: new MemoryKeyStore() });
   },
 });
 
@@ -52,12 +58,22 @@ const broker = (): BrokerMemory => {
 /** A minute after the morning of the tests, `n` minutes later. */
 const minute = (n: number): string => new Date(Date.UTC(2026, 10, 20, 9, n)).toISOString();
 
-/** Publishes a record event as the outbox relay of leyyo/entity-mono does, and waits for it. */
-const publish = async (event: HistoryEvent, data: EntityEventData): Promise<void> => {
-  await broker().publish(entityNames.eventTopic(data.entity, event), {
-    key: `${data.entity}:${data.id}`,
-    data,
-  });
+/**
+ * Publishes a record event as the outbox relay of leyyo/entity-mono does, and waits for it; in
+ * the context of a request with `correlationId` when given, which the broker writes into the
+ * message's `correlation-id` header.
+ */
+const publish = async (
+  event: HistoryEvent,
+  data: EntityEventData,
+  correlationId?: string,
+): Promise<void> => {
+  const produce = (): Promise<void> =>
+    broker().publish(entityNames.eventTopic(data.entity, event), {
+      key: `${data.entity}:${data.id}`,
+      data,
+    });
+  await (correlationId === undefined ? produce() : asl.run('http', produce, { correlationId }));
   await broker().drain();
 };
 
@@ -204,7 +220,8 @@ describe('the filter', () => {
 
   test('[history-t14] a field or an operator the list does not take is a 400', async () => {
     const refused: Json[] = [
-      { where: [{ name: 'correlationId', op: 'eq', values: ['x'] }] },
+      { where: [{ name: 'byClient', op: 'eq', values: ['x'] }] },
+      { where: [{ name: 'correlationId', op: 'starts', values: ['x'] }] },
       { where: [{ name: 'isSystem', op: 'starts', values: ['t'] }] },
       { where: [{ name: 'event', op: 'gt', values: ['record-created'] }] },
       { where: [{ name: 'event', op: 'eq', values: ['record-exploded'] }] },
@@ -215,7 +232,11 @@ describe('the filter', () => {
       { orderBy: [{ name: 'at', direction: 'up' }] },
     ];
     for (const body of refused) {
-      assert.equal((await filter(body)).status, 400, JSON.stringify(body));
+      const reply = await filter(body);
+      assert.equal(reply.status, 400, JSON.stringify(body));
+      // The answer's message is the text of BadRequestError; its params say what was refused.
+      const params = (reply.body as { params?: Json }).params;
+      assert.match(String(params?.['field']), /^(where|orderBy)\.0\.(name|op|values|direction)$/);
     }
   });
 
@@ -280,11 +301,49 @@ describe('the filter', () => {
   });
 });
 
+describe('the correlation id', () => {
+  test('[history-t30] an entry answers the correlation id of its request and is found by it', async () => {
+    const first = veloFactories.bikes.make();
+    const second = veloFactories.bikes.make();
+    const request = randomUUID();
+    const other = randomUUID();
+    const [[event, data]] = lifecycleOf(first.id) as [[HistoryEvent, EntityEventData]];
+    await publish(event, data, request);
+    const [[event2, data2]] = lifecycleOf(second.id) as [[HistoryEvent, EntityEventData]];
+    await publish(event2, data2, other);
+    const [entry] = (await historyOf(BIKE, first.id)).items;
+    assert.equal(entry?.correlationId, request);
+    const one = listOf(
+      await send('POST', '/histories/filter', {
+        where: [{ name: 'correlationId', op: 'eq', values: [request] }],
+      }),
+    );
+    testMatch.same(
+      one.items.map((i) => i.recordId),
+      [first.id],
+    );
+    const both = listOf(
+      await send('POST', '/histories/filter', {
+        where: [{ name: 'correlationId', op: 'in', values: [request, other] }],
+        orderBy: [{ name: 'at', direction: 'asc' }],
+      }),
+    );
+    testMatch.same(both.items.map((i) => i.recordId).sort(), [first.id, second.id].sort());
+    // An event without a correlation id answers none.
+    const [bare] = (await historyOf(BIKE, bike.id)).items;
+    assert.ok(bare !== undefined && !('correlationId' in bare));
+  });
+});
+
 describe('protected values', () => {
   test('[history-t18] a protected value comes back as it was stored, with isProtected', async () => {
     const order = veloFactories.orders.make();
-    // A payload of @leyyo/protect, as entity-mono writes the value of a `@Pii` field.
-    const payload = JSON.stringify({ v: 1, k: 'key-2026', iv: 'aXY=', data: 'c2VjcmV0' });
+    // A payload of @leyyo/protect, made as entity-mono makes the value of a `@Pii` field in the
+    // history: the purposes `entity.history.{entity}.{field}`, then each isolation value.
+    const protector = dataProtection
+      .forPurpose(`entity.history.${ORDER}.email`)
+      .forPurpose(`branch=${order.branch}`);
+    const payload = protector.protect(JSON.stringify('defne@velo.example'));
     await publish('record-created', {
       entity: ORDER,
       id: order.id,
@@ -301,6 +360,11 @@ describe('protected values', () => {
     });
     testMatch.same(entry?.by, ['velo-web-shop', null, 'checkout']);
     testMatch.same(entry?.isolation, { branch: order.branch });
+    // Kept byte for byte: the payload still opens with the key ring that made it.
+    assert.equal(
+      JSON.parse(protector.unprotect(String(entry?.values?.['email']?.after))),
+      'defne@velo.example',
+    );
   });
 });
 
