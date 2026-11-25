@@ -20,7 +20,7 @@ shape, and nothing ties a row to the request that made it.
 
 **What Leyyo offers.** leyyo/entity-mono already writes a lifecycle event for every write of a
 record to its outbox, in the transaction of the write, with the time, the caller
-(`[client, user, actor]`), whether the system wrote it, and the `@InHistory` fields before and
+(`{ user, client, actor, kind, source }`), whether the system wrote it, and the `@InHistory` fields before and
 after. The history service listens to them for the entities it is given and keeps them; any
 service reads them through the contract:
 

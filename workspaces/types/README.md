@@ -51,8 +51,8 @@ import { HistoryEventItems, type HistoryEntry, type HistoryList } from '@leyyo/h
 | `HistoryValue`                      | an `@InHistory` field: `before`, `after`, `isProtected`                                                                                         |
 | `HistoryList`                       | the answer of the routes, `{ items, pagination }` (`ListResponse` of `@leyyo/entity-types`)                                                     |
 
-- `by` is the `SysUser` of `@leyyo/entity-types`, `[client, user, actor]`; `[null]` when nothing
-  was known (a job without a caller).
+- `by` is the `SysUser` of `@leyyo/entity-types`, ids: `{ user, client, actor, kind, source }`,
+  each part left out when empty; `{}` when nothing was known (a job without a caller).
 - `at` is ISO 8601 in UTC.
 - A value with `isProtected` is a payload of `@leyyo/protect` as entity-mono wrote it; the service
   never shows it in clear.

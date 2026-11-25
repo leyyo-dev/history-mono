@@ -109,7 +109,7 @@ const lifecycleOf = (id: string): [HistoryEvent, EntityEventData][] => [
       id,
       revision: 1,
       at: minute(1),
-      by: [CLIENT, DEFNE],
+      by: { client: CLIENT, user: DEFNE },
       isSystem: false,
       values: { status: { after: 'in-stock' }, colour: { after: bike.colour } },
     },
@@ -121,7 +121,7 @@ const lifecycleOf = (id: string): [HistoryEvent, EntityEventData][] => [
       id,
       revision: 2,
       at: minute(2),
-      by: [CLIENT, DEFNE],
+      by: { client: CLIENT, user: DEFNE },
       isSystem: false,
       fields: ['status'],
       values: { status: { before: 'in-stock', after: 'sold' } },
@@ -129,14 +129,28 @@ const lifecycleOf = (id: string): [HistoryEvent, EntityEventData][] => [
   ],
   [
     'record-trashed',
-    { entity: BIKE, id, revision: 3, at: minute(3), by: [CLIENT, DEFNE], trashId: 'trash-1' },
+    {
+      entity: BIKE,
+      id,
+      revision: 3,
+      at: minute(3),
+      by: { client: CLIENT, user: DEFNE },
+      trashId: 'trash-1',
+    },
   ],
   [
     'record-recovered',
-    { entity: BIKE, id, revision: 4, at: minute(4), by: [CLIENT, DEFNE], trashId: 'trash-1' },
+    {
+      entity: BIKE,
+      id,
+      revision: 4,
+      at: minute(4),
+      by: { client: CLIENT, user: DEFNE },
+      trashId: 'trash-1',
+    },
   ],
   // The trash purge deletes it for good: a system write without a caller.
-  ['record-removed', { entity: BIKE, id, revision: 5, at: minute(5), by: [null], isSystem: true }],
+  ['record-removed', { entity: BIKE, id, revision: 5, at: minute(5), by: {}, isSystem: true }],
 ];
 
 describe('the record events are kept', () => {
@@ -156,12 +170,12 @@ describe('the record events are kept', () => {
       recordId: bike.id,
       revision: 2,
       at: minute(2),
-      by: [CLIENT, DEFNE],
+      by: { client: CLIENT, user: DEFNE },
       isSystem: false,
       fields: ['status'],
       values: { status: { before: 'in-stock', after: 'sold' } },
     });
-    testMatch.like(items[0], { by: [null], isSystem: true });
+    testMatch.like(items[0], { by: {}, isSystem: true });
     assert.equal(items.find((i) => i.event === 'record-trashed')?.trashId, 'trash-1');
   });
 
@@ -297,7 +311,38 @@ describe('the filter', () => {
   test('[history-t17] the search looks in the entity, the record, the event and the user', async () => {
     const found = listOf(await filter({ query: 'YILDIRIM', where: [] }, '?limit=100'));
     assert.ok(found.items.length >= 4);
-    assert.ok(found.items.every((i) => i.by[1] === DEFNE));
+    assert.ok(found.items.every((i) => i.by.user === DEFNE));
+  });
+});
+
+describe('who wrote', () => {
+  test('[history-t34] keeps the kind and the source of the call, and reads the tuple of an older event', async () => {
+    const order = veloFactories.orders.make();
+    await publish('record-created', {
+      entity: ORDER,
+      id: order.id,
+      revision: 1,
+      at: minute(20),
+      by: { user: DEFNE, client: CLIENT, kind: 'http', source: 'POST /orders' },
+      isolation: { branch: order.branch },
+    });
+    // An event of an older @leyyo/entity, still in a topic: `[client, user?, actor?]`.
+    await publish('record-updated', {
+      entity: ORDER,
+      id: order.id,
+      revision: 2,
+      at: minute(21),
+      by: [CLIENT, DEFNE] as unknown as Record<string, string>,
+      isolation: { branch: order.branch },
+    });
+    const { items } = await historyOf(ORDER, order.id);
+    testMatch.same(
+      items.map((i) => i.by),
+      [
+        { user: DEFNE, client: CLIENT },
+        { user: DEFNE, client: CLIENT, kind: 'http', source: 'POST /orders' },
+      ],
+    );
   });
 });
 
@@ -349,7 +394,7 @@ describe('protected values', () => {
       id: order.id,
       revision: 1,
       at: minute(10),
-      by: ['velo-web-shop', null, 'checkout'],
+      by: { client: 'velo-web-shop', actor: 'checkout' },
       isolation: { branch: order.branch },
       values: { email: { after: payload, isProtected: true }, total: { after: 1499 } },
     });
@@ -358,7 +403,7 @@ describe('protected values', () => {
       email: { after: payload, isProtected: true },
       total: { after: 1499 },
     });
-    testMatch.same(entry?.by, ['velo-web-shop', null, 'checkout']);
+    testMatch.same(entry?.by, { client: 'velo-web-shop', actor: 'checkout' });
     testMatch.same(entry?.isolation, { branch: order.branch });
     // Kept byte for byte: the payload still opens with the key ring that made it.
     assert.equal(

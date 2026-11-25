@@ -30,7 +30,10 @@ export interface HistoryEntry {
    * @see ISO 8601
    */
   at: string;
-  /** Who wrote it, `[client, user, actor]`; `[null]` when nothing was known. */
+  /**
+   * Who wrote it, as ids (`{ user, client, actor, kind, source }`, each left out when empty); `{}`
+   * when nothing was known. Never named: the history keeps what the event said.
+   */
   by: SysUser;
   /** Whether the repository wrote it on its own (a job, a cascade, the trash purge). */
   isSystem: boolean;

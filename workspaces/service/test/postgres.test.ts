@@ -81,7 +81,7 @@ describe.skipIf(env['host'] === undefined)('PostgreSQL', () => {
       id: bike.id,
       revision: 1,
       at: minute(1),
-      by: ['velo-workshop', LARS],
+      by: { client: 'velo-workshop', user: LARS },
       isSystem: false,
       isolation: { branch: 'velo-kobenhavn' },
       values: { frameNumber: { after: payload, isProtected: true } },
@@ -100,7 +100,7 @@ describe.skipIf(env['host'] === undefined)('PostgreSQL', () => {
       id: bike.id,
       revision: 3,
       at: minute(3),
-      by: [null],
+      by: {},
       isSystem: true,
     });
     const reply = await app().inject({
@@ -117,7 +117,7 @@ describe.skipIf(env['host'] === undefined)('PostgreSQL', () => {
         ['record-updated', 2, minute(2)],
       ],
     );
-    testMatch.like(items[0], { by: [null], isSystem: true });
+    testMatch.like(items[0], { by: {}, isSystem: true });
     const first = listOf(
       await filter({
         where: [

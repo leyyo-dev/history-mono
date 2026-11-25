@@ -45,9 +45,12 @@ entity-mono's job (the user, 2026-11-18).
   (`migrations/postgres/main/V001__histories.sql`, `migrations/sqlite/main/...`).
 - One table `histories`, append-only: `id` (a UUID, the key), `entity`, `record_id`, `event`,
   `revision`, `at` (when the record was written), `recorded_at` (when the service kept it),
-  `by_client`, `by_user`, `by_actor`, `is_system`, `isolation`, `trash_id`, `fields`, `values`
+  `by_client`, `by_user`, `by_actor`, `by_kind`, `by_source` (`V003__histories_by_kind.sql`, 2026-11-25:
+  the kind of the call and what it was, `http` and `PUT /bikes/:id`), `is_system`, `isolation`, `trash_id`, `fields`, `values`
   (JSON texts), `correlation_id`; `UNIQUE (entity, record_id, revision, event)`; indexes on
-  `(entity, record_id, at)`, `(at)` and `(correlation_id)` (`V002__histories_correlation.sql`).
+  `(entity, record_id, at)`, `(at)` and `(correlation_id)` (`V002__histories_correlation.sql`). `by` is sent as the event said it, ids never named
+  (the user, 2026-11-25); an event of an older `@leyyo/entity` with the tuple
+  `[client, user?, actor?]` is read too.
   Nothing is ever updated or deleted by the service (a retention purge is later).
 - Protected values are kept as they came (`@leyyo/protect` payloads with `isProtected`): the
   service holds no key ring in this phase and never shows a protected value in clear.

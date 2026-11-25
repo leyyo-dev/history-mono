@@ -18,6 +18,8 @@ interface HistoryRow {
   readonly by_client: string | null;
   readonly by_user: string | null;
   readonly by_actor: string | null;
+  readonly by_kind: string | null;
+  readonly by_source: string | null;
   readonly is_system: boolean | number;
   readonly isolation: string | null;
   readonly trash_id: string | null;
@@ -44,7 +46,7 @@ export class HistoryStore {
   async add(event: HistoryEvent, data: EntityEventData, correlationId?: string): Promise<boolean> {
     const sql = this._sqlOf();
     const recordedAt = new Date().toISOString();
-    const [client, user, actor] = data.by ?? [];
+    const { user, client, actor, kind, source } = this._byFrom(data.by);
     const { sql: text, params } = sql.insert([
       randomUUID(),
       data.entity,
@@ -56,6 +58,8 @@ export class HistoryStore {
       client ?? null,
       user ?? null,
       actor ?? null,
+      kind ?? null,
+      source ?? null,
       sql.bool(data.isSystem === true),
       this._jsonOf(data.isolation),
       data.trashId ?? null,
@@ -127,14 +131,47 @@ export class HistoryStore {
   }
 
   /**
-   * `[client, user, actor]` as the event said it, the trailing empty slots removed (`SysUser`);
-   * `[null]` when nothing was known.
+   * Who wrote, as the event said it (`SysUser` of `@leyyo/entity-types`), each part left out when
+   * empty; `{}` when nothing was known. The ids as they were, never named (the user, 2026-11-25).
    */
   private _byOf(row: HistoryRow): SysUser {
-    if (row.by_actor !== null) {
-      return [row.by_client, row.by_user, row.by_actor];
+    const parts: [keyof SysUser, string | null][] = [
+      ['user', row.by_user],
+      ['client', row.by_client],
+      ['actor', row.by_actor],
+      ['kind', row.by_kind],
+      ['source', row.by_source],
+    ];
+    return Object.fromEntries(parts.filter(([, v]) => v !== null));
+  }
+
+  /**
+   * The parts of who wrote from an event: the object of `@leyyo/entity` 2.0.28 and later, or the
+   * tuple `[client, user?, actor?]` of an event written before it (still in an outbox or a topic).
+   */
+  private _byFrom(by: unknown): SysUser {
+    const text = (value: unknown): string | undefined =>
+      typeof value === 'string' && value !== '' ? value : undefined;
+    if (Array.isArray(by)) {
+      const [client, user, actor] = by as unknown[];
+      return this._compact({ user: text(user), client: text(client), actor: text(actor) });
     }
-    return row.by_user === null ? [row.by_client] : [row.by_client, row.by_user];
+    if (typeof by === 'object' && by !== null) {
+      const o = by as Record<string, unknown>;
+      return this._compact({
+        user: text(o['user']),
+        client: text(o['client']),
+        actor: text(o['actor']),
+        kind: text(o['kind']),
+        source: text(o['source']),
+      });
+    }
+    return {};
+  }
+
+  /** The parts that have a value. */
+  private _compact(parts: Partial<Record<keyof SysUser, string | undefined>>): SysUser {
+    return Object.fromEntries(Object.entries(parts).filter(([, v]) => v !== undefined));
   }
 
   /**

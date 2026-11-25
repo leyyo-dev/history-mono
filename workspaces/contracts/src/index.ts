@@ -8,5 +8,6 @@ export {
   HistoryFilter,
   HistoryRecordQuery,
   HistoryValueDto,
+  HistoryWriterDto,
 } from './history.api.ts';
 export { HistoryRemote } from './history.remote.ts';

@@ -118,8 +118,8 @@ const ISO_TIME = /^\d{4}-\d{2}-\d{2}([T ][\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
 
 /** The columns of an entry, in the order `HistoryStore` reads them. */
 const HISTORY_COLUMNS =
-  'id, entity, record_id, event, revision, at, by_client, by_user, by_actor, is_system, ' +
-  'isolation, trash_id, fields, "values", correlation_id';
+  'id, entity, record_id, event, revision, at, by_client, by_user, by_actor, by_kind, ' +
+  'by_source, is_system, isolation, trash_id, fields, "values", correlation_id';
 
 /** The newest first; the id last, so two entries of the same time keep their place in pages. */
 const DEFAULT_ORDER = 'ORDER BY at DESC, revision DESC, id';
@@ -178,7 +178,8 @@ export class HistorySql {
     return {
       sql:
         'INSERT INTO histories (id, entity, record_id, event, revision, at, recorded_at, by_client, ' +
-        'by_user, by_actor, is_system, isolation, trash_id, fields, "values", correlation_id) ' +
+        'by_user, by_actor, by_kind, by_source, is_system, isolation, trash_id, fields, "values", ' +
+        'correlation_id) ' +
         `VALUES (${placeholders}) ON CONFLICT (entity, record_id, revision, event) DO NOTHING`,
       params: params.values,
     };

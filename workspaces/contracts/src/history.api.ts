@@ -25,6 +25,16 @@ export class HistoryValueDto implements HistoryValue {
   @Field('boolean | undefined') isProtected?: boolean;
 }
 
+/** Who wrote an entry, as ids (`SysUser` of `@leyyo/entity-types`). */
+@Fqn('leyyo.history.HistoryWriter')
+export class HistoryWriterDto implements SysUser {
+  @Field('string | undefined') user?: string;
+  @Field('string | undefined') client?: string;
+  @Field('string | undefined') actor?: string;
+  @Field('string | undefined') kind?: string;
+  @Field('string | undefined') source?: string;
+}
+
 /** One thing that happened to a record. */
 @Fqn('leyyo.history.HistoryEntry')
 export class HistoryEntryDto implements HistoryEntry {
@@ -38,8 +48,8 @@ export class HistoryEntryDto implements HistoryEntry {
    * @see ISO 8601
    */
   @Field('string') at!: string;
-  /** Who wrote it, `[client, user, actor]`; `[null]` when nothing was known. */
-  @Field('(string | null)[]') by!: SysUser;
+  /** Who wrote it, as ids; `{}` when nothing was known. */
+  @Field('leyyo.history.HistoryWriter') by!: SysUser;
   @Field('boolean') isSystem!: boolean;
   @Field('Record<string, string> | undefined') isolation?: Record<string, string>;
   @Field('string | undefined') trashId?: string;
