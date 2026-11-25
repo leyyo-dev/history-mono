@@ -70,7 +70,7 @@ keeps the order of the events of one record (their key is the record's URN) and 
 for a new group to read from the beginning.
 
 The table comes from the migrations of `@leyyo/sql-migrate` in `src/assets/migrations/postgres/main`
-and `src/assets/migrations/sqlite/main` (`V001__histories.sql`, `V002__histories_correlation.sql`),
+and `src/assets/migrations/sqlite/main` (`V001__histories.sql`, `V002__histories_correlation.sql`, `V003__histories_by_kind.sql`),
 run at start with `SQL_MIGRATE_ON_START=true` or by `leyyo run sql.migrate`.
 
 ## Configuration
