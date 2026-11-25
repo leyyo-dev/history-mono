@@ -47,8 +47,8 @@ entity-mono's job (the user, 2026-11-18).
   `revision`, `at` (when the record was written), `recorded_at` (when the service kept it),
   `by_client`, `by_user`, `by_actor`, `is_system`, `isolation`, `trash_id`, `fields`, `values`
   (JSON texts), `correlation_id`; `UNIQUE (entity, record_id, revision, event)`; indexes on
-  `(entity, record_id, at)`, `(at)` and `(correlation_id)` (`V002__histories_correlation.sql`). Nothing is ever updated or deleted by the service (a
-  retention purge is later).
+  `(entity, record_id, at)`, `(at)` and `(correlation_id)` (`V002__histories_correlation.sql`).
+  Nothing is ever updated or deleted by the service (a retention purge is later).
 - Protected values are kept as they came (`@leyyo/protect` payloads with `isProtected`): the
   service holds no key ring in this phase and never shows a protected value in clear.
 
@@ -57,14 +57,15 @@ entity-mono's job (the user, 2026-11-18).
 - `GET /histories/{entity}/{recordId}?limit=&offset=`: the history of one record, the newest
   first.
 - `POST /histories/filter?limit=&offset=`: a `FilterRequest` (`where` on `entity`, `recordId`,
-  `event`, `at`, `isSystem`, `byUser`, `correlationId` (`eq`, `in`); `orderBy` on `at`, `revision`); the names and the operators
-  are checked against an allow list by field type, never passed to SQL unchecked (`pag.2.8`); a
-  refusal is a `BadRequestError`. Its answer keeps the wire form of the class: the message is
-  the class's text (`Bad Request`, localized by `@leyyo/core`), and the params say what was
-  refused: `field`, the path (`where.0.op`), with the refused `value` (or the `op` whose
-  `values` did not fit). The error's own message, logged at `debug` (`handler refused the call`),
-  names the problem and what the field takes.
-- The answer is `{ items, pagination: { limit, offset, total } }`; `limit` (20 by default, 1 to 100) and `offset` out of range are corrected, never refused (`pag.2.7`).
+  `event`, `at`, `isSystem`, `byUser`, `correlationId` (`eq`, `in`); `orderBy` on `at`, `revision`);
+  the names and the operators are checked against an allow list by field type, never passed to SQL
+  unchecked (`pag.2.8`); a refusal is a `BadRequestError`. Its answer keeps the wire form of the
+  class: the message is the class's text (`Bad Request`, localized by `@leyyo/core`), and the params
+  say what was refused: `field`, the path (`where.0.op`), with the refused `value` (or the `op`
+  whose `values` did not fit). The error's own message, logged at `debug`
+  (`handler refused the call`), names the problem and what the field takes.
+- The answer is `{ items, pagination: { limit, offset, total } }`; `limit` (20 by default, 1 to 100)
+  and `offset` out of range are corrected, never refused (`pag.2.7`).
 - An item: `id`, `entity`, `recordId`, `event`, `revision`, `at`, `by`, `isSystem`, `isolation`,
   `trashId`, `fields`, `values` (each `{ before?, after?, isProtected? }`), `correlationId` (the
   correlation id of the request that wrote the record, from the event's `correlation-id` header,

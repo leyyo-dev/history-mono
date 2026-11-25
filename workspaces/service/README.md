@@ -45,10 +45,10 @@ in SQL and serves them through `HistoryApi` of `@leyyo/history-contracts`. A Ley
   ...) as one consumer of the purpose `history` (the group `history-service.history`), from the
   oldest message the broker keeps for a new group (`HISTORY_FROM_BEGINNING`).
 - Each event becomes a row of `histories` (`HistoryStore`), with the correlation id of its
-  `correlation-id` header, answered as `correlationId` and filtered with `eq` / `in`. Delivery is at least once: a row is
-  unique by `(entity, record_id, revision, event)` and a second copy is dropped
-  (`INSERT ... ON CONFLICT ... DO NOTHING`). Data of another shape is logged and skipped. An
-  event without a time takes the time it is kept.
+  `correlation-id` header, answered as `correlationId` and filtered with `eq` / `in`. Delivery is at
+  least once: a row is unique by `(entity, record_id, revision, event)` and a second copy is dropped
+  (`INSERT ... ON CONFLICT ... DO NOTHING`). Data of another shape is logged and skipped. An event
+  without a time takes the time it is kept.
 - Nothing is ever updated or deleted. Protected values (`@Pii`, `@Encrypted`) are kept and
   answered as the `@leyyo/protect` payloads they came as, with `isProtected`; the service holds
   no key ring.
@@ -70,8 +70,8 @@ keeps the order of the events of one record (their key is the record's URN) and 
 for a new group to read from the beginning.
 
 The table comes from the migrations of `@leyyo/sql-migrate` in `src/assets/migrations/postgres/main`
-and `src/assets/migrations/sqlite/main` (`V001__histories.sql`, `V002__histories_correlation.sql`), run at start with
-`SQL_MIGRATE_ON_START=true` or by `leyyo run sql.migrate`.
+and `src/assets/migrations/sqlite/main` (`V001__histories.sql`, `V002__histories_correlation.sql`),
+run at start with `SQL_MIGRATE_ON_START=true` or by `leyyo run sql.migrate`.
 
 ## Configuration
 
