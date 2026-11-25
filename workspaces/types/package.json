@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/history-types",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "The types of leyyo/history-mono: the DTOs and literals of the history API, shared with front ends",
   "keywords": [
     "leyyo",
@@ -35,7 +35,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=26"
+    "node": ">=24"
   },
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",

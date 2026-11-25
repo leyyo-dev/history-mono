@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/history-service",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "The history service: listens to the record events of entity-mono, keeps them append-only in SQL and serves them",
   "keywords": [
     "leyyo",
@@ -33,7 +33,7 @@
     }
   },
   "engines": {
-    "node": ">=26"
+    "node": ">=24"
   },
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
