@@ -6,12 +6,13 @@ import { asl, packageAssets } from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
 import { brokers } from '@leyyo/broker';
 import { BrokerMemory } from '@leyyo/broker/testing';
-import { entityNames, type EntityEventData } from '@leyyo/entity';
+import { entityNames, EVENT_ID_HEADER, type EntityEventData } from '@leyyo/entity';
 import { HistoryRecordQuery, HistoryRemote } from '@leyyo/history-contracts';
 import { dataProtection } from '@leyyo/protect';
 import { MemoryKeyStore } from '@leyyo/protect/testing';
 import type { HistoryEntry, HistoryEvent } from '@leyyo/history-types';
 import type { HttpReply } from '@leyyo/server';
+import { sqls } from '@leyyo/sql';
 import { SqlSqlite } from '@leyyo/sql-sqlite';
 import { vitestKit } from '@leyyo/test/vitest';
 import { veloFactories, veloFqns, veloPeople } from '@leyyo/test-velo';
@@ -61,17 +62,20 @@ const minute = (n: number): string => new Date(Date.UTC(2026, 10, 20, 9, n)).toI
 /**
  * Publishes a record event as the outbox relay of leyyo/entity-mono does, and waits for it; in
  * the context of a request with `correlationId` when given, which the broker writes into the
- * message's `correlation-id` header.
+ * message's `correlation-id` header. `eventId` is the `event-id` header of the relay (a new one
+ * when not given); `null` publishes without it, as a producer before @leyyo/entity 2.0.40 does.
  */
 const publish = async (
   event: HistoryEvent,
   data: EntityEventData,
   correlationId?: string,
+  eventId: string | null = randomUUID(),
 ): Promise<void> => {
   const produce = (): Promise<void> =>
     broker().publish(entityNames.eventTopic(data.entity, event), {
       key: `${data.entity}:${data.id}`,
       data,
+      ...(eventId === null ? {} : { headers: { [EVENT_ID_HEADER]: eventId } }),
     });
   await (correlationId === undefined ? produce() : asl.run('http', produce, { correlationId }));
   await broker().drain();
@@ -182,18 +186,67 @@ describe('the record events are kept', () => {
   test('[history-t9] a second copy of an event is kept once', async () => {
     const other = veloFactories.bikes.make();
     const [[event, data]] = lifecycleOf(other.id) as [[HistoryEvent, EntityEventData]];
-    await publish(event, data);
-    await publish(event, data);
+    const eventId = randomUUID();
+    await publish(event, data, undefined, eventId);
+    await publish(event, data, undefined, eventId);
     const { items, pagination } = await historyOf(BIKE, other.id);
     assert.equal(items.length, 1);
     assert.equal(pagination['total'], 1);
   });
 
+  test('[history-t36] a record removed and created again under the same id keeps the events of both', async () => {
+    const other = veloFactories.bikes.make();
+    const [created, , , , removed] = lifecycleOf(other.id);
+    assert.ok(created !== undefined && removed !== undefined);
+    await publish(...created);
+    await publish(...removed);
+    // The same id again, from revision 1: the same entity, record, revision and event, its own id.
+    await publish(created[0], { ...created[1], at: minute(10) });
+    const { items } = await historyOf(BIKE, other.id);
+    testMatch.same(
+      items.map((i) => [i.event, i.revision, i.at]),
+      [
+        ['record-created', 1, minute(10)],
+        ['record-removed', 5, minute(5)],
+        ['record-created', 1, minute(1)],
+      ],
+    );
+  });
+
+  test('[history-t37] an event without an event id (an older producer) is still kept once', async () => {
+    const other = veloFactories.bikes.make();
+    const [[event, data]] = lifecycleOf(other.id) as [[HistoryEvent, EntityEventData]];
+    await publish(event, data, undefined, null);
+    await publish(event, data, undefined, null);
+    await publish(event, { ...data, isolation: { branch: 'kadikoy' } }, undefined, null);
+    const { pagination } = await historyOf(BIKE, other.id);
+    assert.equal(pagination['total'], 2);
+  });
+
+  test('[history-t39] the id of an event without one is the key migration V005 gave the older rows', async () => {
+    const other = veloFactories.bikes.make();
+    const [[event, data]] = lifecycleOf(other.id) as [[HistoryEvent, EntityEventData]];
+    await publish(event, { ...data, isolation: { branch: 'kadikoy' } }, undefined, null);
+    const { rows } = await sqls
+      .get()
+      .execute<{ event_id: string; key: string }>(
+        "SELECT event_id, 'key:' || entity || '|' || record_id || '|' || CAST(revision AS TEXT) || " +
+          "'|' || event || '|' || COALESCE(isolation, '') AS key FROM histories WHERE record_id = ?",
+        [other.id],
+      );
+    testMatch.same(rows, [
+      {
+        event_id: `key:${BIKE}|${other.id}|1|record-created|{"branch":"kadikoy"}`,
+        key: `key:${BIKE}|${other.id}|1|record-created|{"branch":"kadikoy"}`,
+      },
+    ]);
+  });
+
   test('[history-t35] the same event of one record id in two isolations is kept for each', async () => {
     const other = veloFactories.bikes.make();
     const [[event, data]] = lifecycleOf(other.id) as [[HistoryEvent, EntityEventData]];
-    await publish(event, { ...data, isolation: { branch: 'kadikoy' } });
-    await publish(event, { ...data, isolation: { branch: 'besiktas' } });
+    await publish(event, { ...data, isolation: { branch: 'kadikoy' } }, undefined, null);
+    await publish(event, { ...data, isolation: { branch: 'besiktas' } }, undefined, null);
     const { pagination } = await historyOf(BIKE, other.id);
     assert.equal(pagination['total'], 2);
   });

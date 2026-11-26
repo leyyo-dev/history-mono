@@ -172,8 +172,8 @@ export class HistorySql {
   }
 
   /**
-   * The insert of one entry; a second copy of an event (same entity, record, revision, event and
-   * isolation) is dropped. The isolation is part of the key: record ids may repeat across tenants.
+   * The insert of one entry; a second copy of an event (the same event id, `event_id`, the last
+   * value) is dropped. `HistoryStore` gives an event without an id the key of its fields as its id.
    */
   insert(values: readonly unknown[]): HistoryStatement {
     const params = new ParamList(this._isPostgres);
@@ -182,8 +182,8 @@ export class HistorySql {
       sql:
         'INSERT INTO histories (id, entity, record_id, event, revision, at, recorded_at, by_client, ' +
         'by_user, by_actor, by_kind, by_source, is_system, isolation, trash_id, fields, "values", ' +
-        'correlation_id) ' +
-        `VALUES (${placeholders}) ON CONFLICT (entity, record_id, revision, event, COALESCE(isolation, '')) DO NOTHING`,
+        'correlation_id, event_id) ' +
+        `VALUES (${placeholders}) ON CONFLICT (event_id) DO NOTHING`,
       params: params.values,
     };
   }

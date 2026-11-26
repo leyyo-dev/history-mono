@@ -5,7 +5,7 @@ import { packageAssets } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { brokers } from '@leyyo/broker';
 import { BrokerMemory } from '@leyyo/broker/testing';
-import { entityNames, type EntityEventData } from '@leyyo/entity';
+import { entityNames, EVENT_ID_HEADER, type EntityEventData } from '@leyyo/entity';
 import type { HistoryEntry, HistoryEvent } from '@leyyo/history-types';
 import type { HttpReply } from '@leyyo/server';
 import { sqls } from '@leyyo/sql';
@@ -58,10 +58,18 @@ describe.skipIf(env['host'] === undefined)('PostgreSQL', () => {
     await sqls.find('admin')?.execute(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
   });
 
-  const publish = async (event: HistoryEvent, data: EntityEventData): Promise<void> => {
+  /** Publishes an event with the `event-id` header when given, without it for `undefined`. */
+  const publish = async (
+    event: HistoryEvent,
+    data: EntityEventData,
+    eventId?: string,
+  ): Promise<void> => {
     const broker = brokers.get();
     assert.ok(broker instanceof BrokerMemory);
-    await broker.publish(entityNames.eventTopic(data.entity, event), { data });
+    await broker.publish(entityNames.eventTopic(data.entity, event), {
+      data,
+      ...(eventId === undefined ? {} : { headers: { [EVENT_ID_HEADER]: eventId } }),
+    });
     await broker.drain();
   };
 
@@ -144,5 +152,48 @@ describe.skipIf(env['host'] === undefined)('PostgreSQL', () => {
       notLars.items.map((i) => i.event),
       ['record-removed'],
     );
+  });
+
+  test('[history-t38] events are kept once per event id; an event without one once per its key', async () => {
+    const bike = veloFactories.bikes.make();
+    const created: EntityEventData = {
+      entity: BIKE,
+      id: bike.id,
+      revision: 1,
+      at: minute(1),
+      by: { client: 'velo-workshop', user: LARS },
+      isolation: { branch: 'velo-kobenhavn' },
+    };
+    const removed: EntityEventData = { ...created, revision: 2, at: minute(2), isSystem: true };
+    // Without an id, as an older producer sends it: a copy is dropped by the key of its fields.
+    await publish('record-created', created);
+    await publish('record-created', created);
+    await publish('record-removed', removed, 'evt-removed');
+    await publish('record-removed', removed, 'evt-removed');
+    // Created again under the same id, from revision 1, with an id of its own.
+    await publish('record-created', { ...created, at: minute(3) }, 'evt-created-again');
+    const reply = await app().inject({
+      method: 'GET',
+      path: `/history-service/histories/${BIKE}/${bike.id}`,
+    });
+    testMatch.same(
+      listOf(reply).items.map((i) => [i.event, i.revision, i.at]),
+      [
+        ['record-created', 1, minute(3)],
+        ['record-removed', 2, minute(2)],
+        ['record-created', 1, minute(1)],
+      ],
+    );
+    // The key the store gives an event without an id is the one migration V005 gave older rows.
+    const { rows } = await sqls
+      .get()
+      .execute<{ event_id: string; key: string }>(
+        "SELECT event_id, 'key:' || entity || '|' || record_id || '|' || revision::text || '|' || " +
+          "event || '|' || COALESCE(isolation, '') AS key FROM histories " +
+          'WHERE record_id = $1 AND revision = 1 AND at = $2',
+        [bike.id, minute(1)],
+      );
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]?.event_id, rows[0]?.key);
   });
 });

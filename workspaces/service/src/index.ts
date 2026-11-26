@@ -10,3 +10,4 @@ export { HistoryConfig } from './config/history.config.ts';
 export { HistoryConsumer } from './history/history-consumer.service.ts';
 export { HistoryController } from './history/history.controller.ts';
 export { HistoryStore } from './history/history-store.service.ts';
+export type { HistoryEventMeta } from './history/history-store.service.ts';

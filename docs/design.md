@@ -33,8 +33,15 @@ entity-mono's job (the user, 2026-11-18).
   `@leyyo/broker`), from the beginning for a new group (`HISTORY_FROM_BEGINNING`, on by default)
   so a new service keeps what was published before it started, as far as the broker keeps it.
   Discovering the entities from the hub is later.
-- Delivery is at least once (the outbox relay, the broker's retries): an entry is unique by
-  `(entity, record_id, revision, event)` and a second copy is dropped (`ON CONFLICT DO NOTHING`).
+- Delivery is at least once (the outbox relay, the broker's retries): an entry is unique by its
+  event id and a second copy is dropped (`ON CONFLICT (event_id) DO NOTHING`). The outbox relay of
+  `@leyyo/entity` 2.0.40 and later sends every event with its own id in the header `event-id`
+  (`EVENT_ID_HEADER`), so a record removed and created again under the same id, which starts at
+  revision 1 again, keeps the events of both (todo common-1369, 2026-11-26; until then the key was
+  `(entity, record_id, revision, event, isolation)` and the new record's events were dropped).
+  An event without the header (an older producer) takes that old key as its id,
+  `key:{entity}|{record_id}|{revision}|{event}|{isolation JSON}`, so its copies are still dropped;
+  for such events a record created again under the same id still loses its new events.
   Events of one record keep their order (the key is the record's URN); entries are read by `at`
   and `revision`, so the order of arrival does not matter.
 
@@ -47,7 +54,8 @@ entity-mono's job (the user, 2026-11-18).
   `revision`, `at` (when the record was written), `recorded_at` (when the service kept it),
   `by_client`, `by_user`, `by_actor`, `by_kind`, `by_source` (`V003__histories_by_kind.sql`, 2026-11-25:
   the kind of the call and what it was, `http` and `PUT /bikes/:id`), `is_system`, `isolation`, `trash_id`, `fields`, `values`
-  (JSON texts), `correlation_id`; `UNIQUE (entity, record_id, revision, event)`; indexes on
+  (JSON texts), `correlation_id`, `event_id` (`V005__histories_event_id.sql`: the `event-id`
+  header or the key above; the rows kept before it took the key) with a unique index; indexes on
   `(entity, record_id, at)`, `(at)` and `(correlation_id)` (`V002__histories_correlation.sql`). `by` is sent as the event said it, ids never named
   (the user, 2026-11-25); an event of an older `@leyyo/entity` with the tuple
   `[client, user?, actor?]` is read too.

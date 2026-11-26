@@ -28,6 +28,17 @@ interface HistoryRow {
   readonly correlation_id: string | null;
 }
 
+/** What a message says about an event besides its data: its headers. */
+export interface HistoryEventMeta {
+  /** The correlation id of the request that wrote the record. */
+  readonly correlationId?: string | undefined;
+  /**
+   * The id of the event (the header `event-id` of `@leyyo/entity` 2.0.40 and later); without one,
+   * the key of the event's fields stands in for it.
+   */
+  readonly eventId?: string | undefined;
+}
+
 /**
  * The history of records in the table `histories` of the SQL connection `main`, append-only:
  * entries are added once per event and never updated or deleted. Values are kept as they came, a
@@ -39,14 +50,22 @@ export class HistoryStore {
   private _sql: HistorySql | undefined;
 
   /**
-   * Keeps an event of a record. A second copy of the same event (the same entity, record, revision
-   * and event, delivered again) is dropped. An event without a time takes the time it is kept.
+   * Keeps an event of a record. A second copy of the same event (the same event id, delivered
+   * again) is dropped. An event without an id (an older producer) takes the key of its entity,
+   * record, revision, event and isolation as its id, so its copies are still dropped; a record
+   * created again under the same id is then kept only for events that carry an id. An event
+   * without a time takes the time it is kept.
    * @returns whether the event was new.
    */
-  async add(event: HistoryEvent, data: EntityEventData, correlationId?: string): Promise<boolean> {
+  async add(
+    event: HistoryEvent,
+    data: EntityEventData,
+    meta: HistoryEventMeta = {},
+  ): Promise<boolean> {
     const sql = this._sqlOf();
     const recordedAt = new Date().toISOString();
     const { user, client, actor, kind, source } = this._byFrom(data.by);
+    const isolation = this._jsonOf(data.isolation);
     const { sql: text, params } = sql.insert([
       randomUUID(),
       data.entity,
@@ -61,11 +80,12 @@ export class HistoryStore {
       kind ?? null,
       source ?? null,
       sql.bool(data.isSystem === true),
-      this._jsonOf(data.isolation),
+      isolation,
       data.trashId ?? null,
       this._jsonOf(data.fields),
       this._jsonOf(data.values),
-      correlationId ?? null,
+      meta.correlationId ?? null,
+      this._eventIdOf(meta.eventId, event, data, isolation),
     ]);
     const { affected } = await this._db.execute(text, params);
     return affected > 0;
@@ -100,6 +120,24 @@ export class HistoryStore {
       rows.rows.map((r) => this._entryOf(r)),
       { limit: paging.limit, offset: paging.offset, total: Number(counted.rows[0]?.total ?? 0) },
     );
+  }
+
+  /**
+   * The id an event is kept under: its own id, or for an event without one the key of V004,
+   * `key:{entity}|{record_id}|{revision}|{event}|{isolation}`, the text migration V005 gave the
+   * rows kept before it.
+   */
+  private _eventIdOf(
+    eventId: string | undefined,
+    event: HistoryEvent,
+    data: EntityEventData,
+    isolation: string | null,
+  ): string {
+    if (eventId !== undefined && eventId !== '') {
+      return eventId;
+    }
+    const parts = [data.entity, data.id, String(data.revision), event, isolation ?? ''];
+    return `key:${parts.join('|')}`;
   }
 
   /** The statements of the connection's database, made at the first use. */

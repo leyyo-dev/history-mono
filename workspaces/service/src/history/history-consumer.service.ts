@@ -1,6 +1,6 @@
 import { config, Inject, Injectable, logger, OnBootstrap, OnShutdown, tasks } from '@leyyo/core';
 import { BrokerHost, brokers, type BrokerMessage, type Subscription } from '@leyyo/broker';
-import { entityEventCheck, entityNames } from '@leyyo/entity';
+import { entityEventCheck, entityNames, EVENT_ID_HEADER } from '@leyyo/entity';
 import { HistoryEventItems, type HistoryEvent } from '@leyyo/history-types';
 import { SqlMigrateHost } from '@leyyo/sql-migrate';
 import { HistoryConfig } from '../config/history.config.ts';
@@ -17,7 +17,8 @@ const CORRELATION_HEADER = 'correlation-id';
  * at bootstrap, once the brokers are open and the migrations ran, it subscribes to the five record
  * topics of every entity (`{entity}.record-created`, ...) as one consumer of the purpose `history`,
  * from the oldest message for a new group (`HISTORY_FROM_BEGINNING`). Delivery is at least once:
- * a second copy of an event is dropped by the store. Data of another shape is logged and skipped.
+ * a second copy of an event (the same `event-id` header, `EVENT_ID_HEADER` of `@leyyo/entity`) is
+ * dropped by the store. Data of another shape is logged and skipped.
  */
 @Injectable()
 export class HistoryConsumer {
@@ -66,7 +67,10 @@ export class HistoryConsumer {
     if (event === undefined || !entityEventCheck.isRecord(message.topic, message.data)) {
       return;
     }
-    const isNew = await this._store.add(event, message.data, message.headers[CORRELATION_HEADER]);
+    const isNew = await this._store.add(event, message.data, {
+      correlationId: message.headers[CORRELATION_HEADER],
+      eventId: message.headers[EVENT_ID_HEADER],
+    });
     if (!isNew) {
       log.debug('a second copy of an event is dropped', {
         topic: message.topic,
