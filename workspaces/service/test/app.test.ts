@@ -189,6 +189,15 @@ describe('the record events are kept', () => {
     assert.equal(pagination['total'], 1);
   });
 
+  test('[history-t35] the same event of one record id in two isolations is kept for each', async () => {
+    const other = veloFactories.bikes.make();
+    const [[event, data]] = lifecycleOf(other.id) as [[HistoryEvent, EntityEventData]];
+    await publish(event, { ...data, isolation: { branch: 'kadikoy' } });
+    await publish(event, { ...data, isolation: { branch: 'besiktas' } });
+    const { pagination } = await historyOf(BIKE, other.id);
+    assert.equal(pagination['total'], 2);
+  });
+
   test('[history-t10] an event of another shape is skipped, the next one is kept', async () => {
     const other = veloFactories.bikes.make();
     await broker().publish(entityNames.eventTopic(BIKE, 'record-created'), {

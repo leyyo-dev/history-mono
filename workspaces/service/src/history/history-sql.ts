@@ -171,7 +171,10 @@ export class HistorySql {
     return this._isPostgres ? value : Number(value);
   }
 
-  /** The insert of one entry; a second copy of an event (same entity, record, revision, event) is dropped. */
+  /**
+   * The insert of one entry; a second copy of an event (same entity, record, revision, event and
+   * isolation) is dropped. The isolation is part of the key: record ids may repeat across tenants.
+   */
   insert(values: readonly unknown[]): HistoryStatement {
     const params = new ParamList(this._isPostgres);
     const placeholders = values.map((v) => params.add(v)).join(', ');
@@ -180,7 +183,7 @@ export class HistorySql {
         'INSERT INTO histories (id, entity, record_id, event, revision, at, recorded_at, by_client, ' +
         'by_user, by_actor, by_kind, by_source, is_system, isolation, trash_id, fields, "values", ' +
         'correlation_id) ' +
-        `VALUES (${placeholders}) ON CONFLICT (entity, record_id, revision, event) DO NOTHING`,
+        `VALUES (${placeholders}) ON CONFLICT (entity, record_id, revision, event, COALESCE(isolation, '')) DO NOTHING`,
       params: params.values,
     };
   }
