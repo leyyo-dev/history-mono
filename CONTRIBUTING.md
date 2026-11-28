@@ -49,7 +49,7 @@ package's `src/namespace.ts` (`FQN.of('X')`): `leyyo.history` in `contracts`,
   that it drops at the end; without them it is skipped:
   ```bash
   SQL_POSTGRES_HOST=127.0.0.1 SQL_POSTGRES_PORT=35432 SQL_POSTGRES_DATABASE=leyyo_test \
-    SQL_POSTGRES_USER=yelmer SQL_POSTGRES_PASSWORD='Fener77!!' npm test
+    SQL_POSTGRES_USER=leyyo SQL_POSTGRES_PASSWORD='Foobar123!!' npm test
   ```
 - Test runs are quiet: test workers write nothing to stdout (`vitest.setup.ts`).
 
