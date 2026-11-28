@@ -1,11 +1,12 @@
 {
   "name": "@leyyo/history-types",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "The types of leyyo/history-mono: the DTOs and literals of the history API, shared with front ends",
   "keywords": [
     "leyyo",
     "history",
     "types",
+    "stable",
     "typescript",
     "x-js-component",
     "x-mr-child"

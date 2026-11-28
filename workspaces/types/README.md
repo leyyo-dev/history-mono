@@ -27,11 +27,14 @@
 🟩 leyyo
 🟩 history
 🟩 types
+🟩 stable
 
 🟦 typescript
 
 🟥 x-js-component
 🟥 x-mr-child
+
+Stability: stable — follows semantic versioning from 1.0.
 
 # @leyyo/history-types
 
