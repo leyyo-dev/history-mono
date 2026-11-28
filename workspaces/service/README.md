@@ -96,7 +96,8 @@ Copy `.env.example` to `.env`. Every key of the service:
 ## Running
 
 ```bash
-docker start my-postgres my-kafka   # the containers of the Docker catalog
+# the containers of the leyyo catalog (leyyo/docker-compose, test-containers/README.md)
+docker compose -f ~/projects/leyyo/docker-compose/test-containers/compose.yaml --profile postgres --profile kafka up -d
 leyyo start -w service              # or: npm run dev -w workspaces/service
 ```
 

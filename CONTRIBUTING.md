@@ -45,10 +45,10 @@ package's `src/namespace.ts` (`FQN.of('X')`): `leyyo.history` in `contracts`,
 - The service is tested with the test kit (`@leyyo/test`): SQLite in memory and the memory
   broker, no port and no network.
 - `workspaces/service/test/postgres.test.ts` runs the migrations and every statement of the store
-  on PostgreSQL when its keys are set (`my-postgres` of the Docker catalog), in a schema of its own
+  on PostgreSQL when its keys are set (`ly-postgres` of the leyyo catalog), in a schema of its own
   that it drops at the end; without them it is skipped:
   ```bash
-  SQL_POSTGRES_HOST=127.0.0.1 SQL_POSTGRES_PORT=5432 SQL_POSTGRES_DATABASE=leyyo_test \
+  SQL_POSTGRES_HOST=127.0.0.1 SQL_POSTGRES_PORT=35432 SQL_POSTGRES_DATABASE=leyyo_test \
     SQL_POSTGRES_USER=yelmer SQL_POSTGRES_PASSWORD='Fener77!!' npm test
   ```
 - Test runs are quiet: test workers write nothing to stdout (`vitest.setup.ts`).
