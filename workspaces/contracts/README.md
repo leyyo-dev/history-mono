@@ -40,20 +40,27 @@ The contract of the history service, `HistoryApi` of `@leyyo/common-http`, and i
 `HistoryRemote` of `@leyyo/http`, for the services that read the history of records. The
 service serves the same class, so the remote and the server cannot drift apart.
 
-| Route                                               | What it answers                                            |
-| --------------------------------------------------- | ---------------------------------------------------------- |
-| `GET /histories/{entity}/{recordId}?limit=&offset=` | the history of one record, the newest first                |
-| `POST /histories/filter?limit=&offset=`             | the entries that match a `FilterRequest` (`HistoryFilter`) |
+| Route                                                          | What it answers                                            |
+| -------------------------------------------------------------- | ---------------------------------------------------------- |
+| `GET /histories/{entity}/{recordId}?isolation=&limit=&offset=` | the history of one record in its isolation, newest first   |
+| `POST /histories/filter?limit=&offset=`                        | the entries that match a `FilterRequest` (`HistoryFilter`) |
 
 Both answer `{ items, pagination: { limit, offset, total } }` (`HttpList` of `HistoryEntryDto`).
 `limit` is 20 by default, 1 to 100, and `offset` 0 or more; a value out of range is corrected,
 never refused (`pag`).
 
+Record ids may repeat across tenants, so the history of a record is read in its isolation:
+`isolation` is the JSON text of the record's isolation values (`{"branch":"kadikoy"}`, `{}` for a
+global entity), compared with the names sorted. Left out, a record id with entries in more than one
+isolation is a 400 `BadRequestError` (`field: 'isolation'`), never the entries of several tenants;
+a caller that names another isolation reads an empty history.
+
 The filter takes conditions on `entity`, `recordId`, `byUser` (texts: `eq`, `in`, `starts`,
 `ends`, `contains`, the ranges, each with its `not-`; `null` and `not-null` on `byUser`), `event`
 (`eq`, `not-eq`, `in`, `not-in` with values of `HistoryEvent`), `at` (ISO 8601 times: `eq`,
 `not-eq`, `gt`, `gte`, `lt`, `lte`, `between`, `not-between`), `isSystem` (`true`, `false`,
-`eq`, `not-eq`) and `correlationId` (`eq`, `in`: the entries written by one request), joined
+`eq`, `not-eq`), `correlationId` (`eq`, `in`: the entries written by one request) and
+`isolation` (`eq`, `in` with objects of the isolation values, `{}` for a global entity), joined
 with AND; `query` looks in the entity, the record id, the event and the
 user, case-insensitive; `orderBy` takes `at` and `revision`. Any other name, operator or value is
 a 400 `BadRequestError`. Its message is the text of the class (`Bad Request`); its params say
@@ -79,6 +86,7 @@ export class BikeAudit {
     return this._history.record({
       entity: 'velo.catalog.Bike',
       recordId: bikeId,
+      isolation: JSON.stringify({ branch: 'kadikoy' }), // the record's isolation values
       limit: 5,
       offset: 0,
     });

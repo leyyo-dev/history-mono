@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable } from '@leyyo/core';
+import { BadRequestError, Injectable } from '@leyyo/core';
 import { HttpList, type HttpFilterRequest, type PageQuery } from '@leyyo/common-http';
 import type { EntityEventData } from '@leyyo/entity';
 import type { SysUser } from '@leyyo/entity-types';
@@ -86,14 +86,51 @@ export class HistoryStore {
       this._jsonOf(data.values),
       meta.correlationId ?? null,
       this._eventIdOf(meta.eventId, event, data, isolation),
+      sql.isolationKey(data.isolation) ?? '',
     ]);
     const { affected } = await this._db.execute(text, params);
     return affected > 0;
   }
 
-  /** The history of one record, the newest first, cut to the page. */
-  ofRecord(entity: string, recordId: string, paging: PageQuery): Promise<HttpList<HistoryEntry>> {
-    return this._list(this._sqlOf().ofRecord(entity, recordId), paging);
+  /**
+   * The history of one record in one isolation, the newest first, cut to the page. `isolation` is
+   * the JSON text of the record's isolation values (`{"branch":"kadikoy"}`; `{}` for a global
+   * entity). Left out, the record id must have entries in one isolation only: record ids may repeat
+   * across tenants, and a read never answers the entries of another tenant's record.
+   * @throws {BadRequestError} `field: 'isolation'` for an isolation that is not a JSON object of
+   * texts, or for none when the record id has entries in more than one isolation.
+   */
+  async ofRecord(
+    entity: string,
+    recordId: string,
+    paging: PageQuery,
+    isolation?: string,
+  ): Promise<HttpList<HistoryEntry>> {
+    const sql = this._sqlOf();
+    let key: string | undefined;
+    if (isolation === undefined) {
+      const statement = sql.isolationsOf(entity, recordId);
+      const found = await this._db.execute<{ isolation_key: string }>(
+        statement.sql,
+        statement.params,
+      );
+      if (found.rows.length > 1) {
+        throw new BadRequestError(
+          `${entity} ${recordId} has entries in several isolations; the read names one`,
+          { field: 'isolation' },
+        );
+      }
+      key = found.rows[0]?.isolation_key ?? '';
+    } else {
+      key = sql.isolationKey(this._parseIsolation(isolation));
+      if (key === undefined) {
+        throw new BadRequestError('isolation is not a JSON object of texts', {
+          field: 'isolation',
+          value: isolation,
+        });
+      }
+    }
+    return this._list(sql.ofRecord(entity, recordId, key), paging);
   }
 
   /**
@@ -225,6 +262,21 @@ export class HistoryStore {
   /** A JSON text of a value, `null` for a missing one. */
   private _jsonOf(value: unknown): string | null {
     return value === undefined ? null : JSON.stringify(value);
+  }
+
+  /**
+   * The isolation values of a query's JSON text, `undefined` for a blank one (a global entity);
+   * `false`, which no isolation key takes, for one that does not parse.
+   */
+  private _parseIsolation(text: string): unknown {
+    if (text.trim() === '') {
+      return undefined;
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      return false;
+    }
   }
 
   /** A value of a JSON text, `undefined` for an empty column. */

@@ -110,11 +110,13 @@ describe.skipIf(env['host'] === undefined)('PostgreSQL', () => {
       at: minute(3),
       by: {},
       isSystem: true,
+      // Every event of a record carries its isolation; the history is read in it.
+      isolation: { branch: 'velo-kobenhavn' },
     });
     const reply = await app().inject({
       method: 'GET',
       path: `/history-service/histories/${BIKE}/${bike.id}`,
-      query: { limit: '2' },
+      query: { limit: '2', isolation: '{"branch":"velo-kobenhavn"}' },
     });
     const { items, pagination } = listOf(reply);
     testMatch.same(pagination, { limit: 2, offset: 0, total: 3 });

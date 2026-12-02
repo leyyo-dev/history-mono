@@ -18,7 +18,7 @@ export interface HistoryQueryParts {
 }
 
 /** How a field is filtered: its values and its operators. */
-type FieldKind = 'text' | 'nullable-text' | 'event' | 'time' | 'boolean' | 'id';
+type FieldKind = 'text' | 'nullable-text' | 'event' | 'time' | 'boolean' | 'id' | 'isolation';
 
 /** A field a filter may name, with its column. */
 interface FilterField {
@@ -38,6 +38,7 @@ const FIELDS: Readonly<Record<string, FilterField>> = {
   at: { column: 'at', kind: 'time' },
   isSystem: { column: 'is_system', kind: 'boolean' },
   correlationId: { column: 'correlation_id', kind: 'id' },
+  isolation: { column: 'isolation_key', kind: 'isolation' },
 };
 
 /** The names of `FIELDS`, for the message of a refused name. */
@@ -94,6 +95,7 @@ const OPS_OF: Readonly<Record<FieldKind, readonly string[]>> = {
   time: RANGE_OPS,
   boolean: ['eq', 'not-eq', 'true', 'false'],
   id: ['eq', 'in'],
+  isolation: ['eq', 'in'],
 };
 
 /** How many values an operator takes, in the message of a refusal. */
@@ -108,6 +110,7 @@ const TYPE_OF: Readonly<Record<FieldKind, string>> = {
   text: 'texts',
   'nullable-text': 'texts',
   id: 'texts',
+  isolation: 'objects of isolation values (texts by name), {} for a global entity',
   event: 'events of HistoryEvent',
   time: 'ISO 8601 times',
   boolean: 'booleans',
@@ -182,20 +185,59 @@ export class HistorySql {
       sql:
         'INSERT INTO histories (id, entity, record_id, event, revision, at, recorded_at, by_client, ' +
         'by_user, by_actor, by_kind, by_source, is_system, isolation, trash_id, fields, "values", ' +
-        'correlation_id, event_id) ' +
+        'correlation_id, event_id, isolation_key) ' +
         `VALUES (${placeholders}) ON CONFLICT (event_id) DO NOTHING`,
       params: params.values,
     };
   }
 
-  /** The conditions and the sort of the history of one record, the newest first. */
-  ofRecord(entity: string, recordId: string): HistoryQueryParts {
+  /**
+   * The conditions and the sort of the history of one record in one isolation (its
+   * `isolationKey`), the newest first.
+   */
+  ofRecord(entity: string, recordId: string, isolationKey: string): HistoryQueryParts {
     const params = new ParamList(this._isPostgres);
     return {
-      where: `WHERE entity = ${params.add(entity)} AND record_id = ${params.add(recordId)}`,
+      where:
+        `WHERE entity = ${params.add(entity)} AND record_id = ${params.add(recordId)} ` +
+        `AND isolation_key = ${params.add(isolationKey)}`,
       orderBy: DEFAULT_ORDER,
       params: params.values,
     };
+  }
+
+  /** The isolation keys a record id has entries in, at most two (enough to tell one from many). */
+  isolationsOf(entity: string, recordId: string): HistoryStatement {
+    const params = new ParamList(this._isPostgres);
+    return {
+      sql:
+        'SELECT DISTINCT isolation_key FROM histories ' +
+        `WHERE entity = ${params.add(entity)} AND record_id = ${params.add(recordId)} LIMIT 2`,
+      params: params.values,
+    };
+  }
+
+  /**
+   * The canonical text of isolation values, as `isolation_key` keeps it: their JSON object with
+   * the names sorted, `''` for none (a global entity, `{}`); `undefined` for a value that is not an
+   * object of texts.
+   */
+  isolationKey(value: unknown): string | undefined {
+    if (value === undefined || value === null) {
+      return '';
+    }
+    if (typeof value !== 'object' || Array.isArray(value)) {
+      return undefined;
+    }
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (entries.some(([, v]) => typeof v !== 'string')) {
+      return undefined;
+    }
+    if (entries.length === 0) {
+      return '';
+    }
+    entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return JSON.stringify(Object.fromEntries(entries));
   }
 
   /**
@@ -312,6 +354,8 @@ export class HistorySql {
       }
       case 'boolean':
         return typeof value === 'boolean' ? this.bool(value) : undefined;
+      case 'isolation':
+        return this.isolationKey(value);
     }
   }
 

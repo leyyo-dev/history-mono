@@ -8,6 +8,7 @@ import {
   PageQuery,
   Path,
   Post,
+  Query,
   Status,
   Throws,
 } from '@leyyo/common-http';
@@ -67,13 +68,20 @@ export class HistoryRecordQuery extends PageQuery {
   @Path() @Field('leyyo.core.PlainText') entity!: string;
   /** The id of the record. */
   @Path() @Field('leyyo.core.PlainText') recordId!: string;
+  /**
+   * The isolation of the record: the JSON text of its isolation values (`{"branch":"kadikoy"}`),
+   * `{}` for a global entity. Record ids may repeat across tenants; left out, the record id must
+   * have entries in one isolation only (else a 400 whose params name `isolation`).
+   */
+  @Query() @Field('string | undefined') isolation?: string;
 }
 
 /**
  * The entries to find: `limit` and `offset` in the query; the search, the conditions and the sort
  * in the body (`pag`). Conditions on `entity`, `recordId`, `event`, `byUser` (texts), `at` (ISO
  * 8601 times), `isSystem` (a boolean) and `correlationId` (`eq`, `in`); sorts on `at` and
- * `revision`. Any other name, or an operator the field's type does not take, is a 400
+ * `revision`; `isolation` (an object of the isolation values, `{}` for a global entity; `eq`,
+ * `in`). Any other name, or an operator the field's type does not take, is a 400
  * `BadRequestError` whose params name the refused path (`field`: `where.0.op`) and `value`.
  * @see ISO 8601
  */
@@ -84,12 +92,13 @@ export class HistoryFilter extends HttpFilterRequest {}
 @HttpApi('/histories')
 export class HistoryApi {
   /**
-   * The history of one record, the newest first (`limit` 20 by default, 1 to 100; out of range is
-   * corrected).
+   * The history of one record in its isolation, the newest first (`limit` 20 by default, 1 to
+   * 100; out of range is corrected).
    */
   @Get('/:entity/:recordId')
   @Input(HistoryRecordQuery)
   @Output(HttpList.type(HistoryEntryDto))
+  @Throws(BadRequestError)
   record(input: HistoryRecordQuery): Promise<HttpList<HistoryEntry>> {
     return contract(input);
   }

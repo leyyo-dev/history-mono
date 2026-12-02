@@ -55,8 +55,10 @@ entity-mono's job (the user, 2026-11-18).
   `by_client`, `by_user`, `by_actor`, `by_kind`, `by_source` (`V003__histories_by_kind.sql`, 2026-11-25:
   the kind of the call and what it was, `http` and `PUT /bikes/:id`), `is_system`, `isolation`, `trash_id`, `fields`, `values`
   (JSON texts), `correlation_id`, `event_id` (`V005__histories_event_id.sql`: the `event-id`
-  header or the key above; the rows kept before it took the key) with a unique index; indexes on
-  `(entity, record_id, at)`, `(at)` and `(correlation_id)` (`V002__histories_correlation.sql`). `by` is sent as the event said it, ids never named
+  header or the key above; the rows kept before it took the key) with a unique index,
+  `isolation_key` (`V006__histories_isolation_key.sql`, 2026-12-02: the canonical text of the
+  isolation values, their JSON object with the names sorted, `''` for a global entity; the rows
+  kept before it took it from `isolation`); indexes on `(entity, record_id, isolation_key, at)`, `(at)` and `(correlation_id)` (`V002__histories_correlation.sql`). `by` is sent as the event said it, ids never named
   (the user, 2026-11-25); an event of an older `@leyyo/entity` with the tuple
   `[client, user?, actor?]` is read too.
   Nothing is ever updated or deleted by the service (a retention purge is later).
@@ -65,10 +67,19 @@ entity-mono's job (the user, 2026-11-18).
 
 ## 5. The API (`HistoryApi`, the `pag` rules)
 
-- `GET /histories/{entity}/{recordId}?limit=&offset=`: the history of one record, the newest
-  first.
+- `GET /histories/{entity}/{recordId}?isolation=&limit=&offset=`: the history of one record in
+  its isolation, the newest first. `isolation` is the JSON text of the record's isolation values
+  (`{"branch":"kadikoy"}`, `{}` for a global entity), compared as the sorted key. Record ids may
+  repeat across tenants (a counter id), so a read by `(entity, record_id)` alone answered the
+  entries of every tenant (finding 05c-31 of the review of 2026-11-30). The service does not know
+  which entity is isolated (no entity metadata, `history-4`), so `isolation` is optional: left out,
+  a record id with entries in more than one isolation is a 400 (`BadRequestError`, `field:
+'isolation'`), never the entries of both. A caller of another tenant names its own isolation and
+  reads an empty history. Who may read which isolation is the gateway's and the route permissions'
+  (`history-2`).
 - `POST /histories/filter?limit=&offset=`: a `FilterRequest` (`where` on `entity`, `recordId`,
-  `event`, `at`, `isSystem`, `byUser`, `correlationId` (`eq`, `in`); `orderBy` on `at`, `revision`);
+  `event`, `at`, `isSystem`, `byUser`, `correlationId` (`eq`, `in`), `isolation` (an object of the
+  values, `{}` for a global entity; `eq`, `in`, compared as the sorted key); `orderBy` on `at`, `revision`);
   the names and the operators are checked against an allow list by field type, never passed to SQL
   unchecked (`pag.2.8`); a refusal is a `BadRequestError`. Its answer keeps the wire form of the
   class: the message is the class's text (`Bad Request`, localized by `@leyyo/core`), and the params

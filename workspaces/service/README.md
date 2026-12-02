@@ -56,8 +56,9 @@ in SQL and serves them through `HistoryApi` of `@leyyo/history-contracts`. A Ley
 - Nothing is ever updated or deleted. Protected values (`@Pii`, `@Encrypted`) are kept and
   answered as the `@leyyo/protect` payloads they came as, with `isProtected`; the service holds
   no key ring.
-- `HistoryController` serves the history of a record (the newest first: `at`, then `revision`)
-  and the filter, both by the `pag` rules; the filter's names and operators are checked against
+- `HistoryController` serves the history of a record in its isolation (the newest first: `at`,
+  then `revision`; `isolation_key`, the sorted JSON of the isolation values, migration V006; a
+  record id with entries in several isolations needs `isolation`, else a 400) and the filter, both by the `pag` rules; the filter's names and operators are checked against
   an allow list by field type and every value is a parameter of the statement.
 
 ## Drivers

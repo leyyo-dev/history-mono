@@ -14,7 +14,7 @@ export class HistoryController extends HistoryApi {
 
   /** The history of one record, the newest first, cut to the page. */
   override record(input: HistoryRecordQuery): Promise<HttpList<HistoryEntry>> {
-    return this._store.ofRecord(input.entity, input.recordId, input);
+    return this._store.ofRecord(input.entity, input.recordId, input, input.isolation);
   }
 
   /**

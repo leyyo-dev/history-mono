@@ -1,6 +1,7 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { asl, packageAssets } from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
@@ -219,8 +220,10 @@ describe('the record events are kept', () => {
     await publish(event, data, undefined, null);
     await publish(event, data, undefined, null);
     await publish(event, { ...data, isolation: { branch: 'kadikoy' } }, undefined, null);
-    const { pagination } = await historyOf(BIKE, other.id);
-    assert.equal(pagination['total'], 2);
+    // One entry per isolation: the global one and the one of the branch.
+    assert.equal((await historyOf(BIKE, other.id, '?isolation={}')).pagination['total'], 1);
+    const branch = `?isolation=${encodeURIComponent('{"branch":"kadikoy"}')}`;
+    assert.equal((await historyOf(BIKE, other.id, branch)).pagination['total'], 1);
   });
 
   test('[history-t39] the id of an event without one is the key migration V005 gave the older rows', async () => {
@@ -242,13 +245,107 @@ describe('the record events are kept', () => {
     ]);
   });
 
+  test('[history-t43] migration V006 gives the rows kept before it their sorted isolation key', async () => {
+    const older = veloFactories.bikes.make();
+    const [[event, data]] = lifecycleOf(older.id) as [[HistoryEvent, EntityEventData]];
+    await publish(event, { ...data, isolation: { region: 'eu', branch: 'kadikoy' } });
+    const db = sqls.get();
+    // As a row kept before V006: its isolation in the producer's order, no key.
+    await db.execute("UPDATE histories SET isolation_key = '' WHERE record_id = ?", [older.id]);
+    const migration = readFileSync(
+      fileURLToPath(
+        new URL(
+          '../src/assets/migrations/sqlite/main/V006__histories_isolation_key.sql',
+          import.meta.url,
+        ),
+      ),
+      'utf8',
+    );
+    const update = /UPDATE histories[\s\S]*?;/.exec(migration)?.[0];
+    assert.ok(update !== undefined);
+    await db.execute(update, []);
+    const { rows } = await db.execute<{ isolation_key: string }>(
+      'SELECT isolation_key FROM histories WHERE record_id = ?',
+      [older.id],
+    );
+    testMatch.same(rows, [{ isolation_key: '{"branch":"kadikoy","region":"eu"}' }]);
+  });
+
   test('[history-t35] the same event of one record id in two isolations is kept for each', async () => {
     const other = veloFactories.bikes.make();
     const [[event, data]] = lifecycleOf(other.id) as [[HistoryEvent, EntityEventData]];
     await publish(event, { ...data, isolation: { branch: 'kadikoy' } }, undefined, null);
     await publish(event, { ...data, isolation: { branch: 'besiktas' } }, undefined, null);
-    const { pagination } = await historyOf(BIKE, other.id);
-    assert.equal(pagination['total'], 2);
+    const { items } = await send('POST', '/histories/filter', {
+      where: [{ name: 'recordId', op: 'eq', values: [other.id] }],
+    }).then(listOf);
+    assert.equal(items.length, 2);
+  });
+
+  test('[history-t41] the history of a record is read in its isolation; another tenant never sees it', async () => {
+    const shared = veloFactories.bikes.make();
+    const [[event, data]] = lifecycleOf(shared.id) as [[HistoryEvent, EntityEventData]];
+    // Two tenants hold a record of the same id (a counter id).
+    await publish(event, { ...data, isolation: { branch: 'kadikoy' } });
+    await publish(event, {
+      ...data,
+      isolation: { branch: 'besiktas' },
+      revision: 1,
+      at: minute(7),
+    });
+    const kadikoy = await historyOf(
+      BIKE,
+      shared.id,
+      `?isolation=${encodeURIComponent('{"branch":"kadikoy"}')}`,
+    );
+    testMatch.same(
+      kadikoy.items.map((i) => i.isolation),
+      [{ branch: 'kadikoy' }],
+    );
+    // The abuse case: without the isolation the read never answers both tenants' entries.
+    const both = await send('GET', `/histories/${BIKE}/${shared.id}`);
+    assert.equal(both.status, 400);
+    testMatch.like(both.body, {
+      name: 'leyyo.core.BadRequestError',
+      params: { field: 'isolation' },
+    });
+    // A tenant without entries of the id reads an empty history, not another tenant's.
+    const moda = await historyOf(
+      BIKE,
+      shared.id,
+      `?isolation=${encodeURIComponent('{"branch":"moda"}')}`,
+    );
+    assert.equal(moda.pagination['total'], 0);
+    const bad = await send('GET', `/histories/${BIKE}/${shared.id}?isolation=not-json`);
+    assert.equal(bad.status, 400);
+  });
+
+  test('[history-t42] the isolation key sorts the names, so the order of the values never splits a record', async () => {
+    const twoNames = veloFactories.bikes.make();
+    const [[event, data]] = lifecycleOf(twoNames.id) as [[HistoryEvent, EntityEventData]];
+    await publish(event, { ...data, isolation: { region: 'eu', branch: 'kadikoy' } });
+    const read = await historyOf(
+      BIKE,
+      twoNames.id,
+      `?isolation=${encodeURIComponent('{"branch":"kadikoy","region":"eu"}')}`,
+    );
+    assert.equal(read.pagination['total'], 1);
+    // One isolation only: the read without it still answers.
+    assert.equal((await historyOf(BIKE, twoNames.id)).pagination['total'], 1);
+    const filtered = await send('POST', '/histories/filter', {
+      where: [
+        { name: 'recordId', op: 'eq', values: [twoNames.id] },
+        { name: 'isolation', op: 'eq', values: [{ region: 'eu', branch: 'kadikoy' }] },
+      ],
+    }).then(listOf);
+    assert.equal(filtered.items.length, 1);
+    const other = await send('POST', '/histories/filter', {
+      where: [
+        { name: 'recordId', op: 'eq', values: [twoNames.id] },
+        { name: 'isolation', op: 'eq', values: [{ branch: 'moda' }] },
+      ],
+    }).then(listOf);
+    assert.equal(other.items.length, 0);
   });
 
   test('[history-t10] an event of another shape is skipped, the next one is kept', async () => {

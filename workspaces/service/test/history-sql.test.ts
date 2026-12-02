@@ -71,7 +71,7 @@ describe('the statements of a database', () => {
     };
     refuses(
       filterOf(condition('byClient', 'eq', ['x'])),
-      /^where\.0\.name is not a field the filter takes; it takes entity, recordId, .*correlationId$/,
+      /^where\.0\.name is not a field the filter takes; it takes entity, recordId, .*correlationId, isolation$/,
       'where.0.name',
     );
     refuses(
