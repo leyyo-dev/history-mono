@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/history-contracts",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "The contract of the history API (HistoryApi) and its remote, for the services that read the history",
   "keywords": [
     "leyyo",
@@ -56,14 +56,14 @@
   },
   "peerDependencies": {
     "@leyyo/common-http": "^2.0.46",
-    "@leyyo/core": "^2.0.137",
+    "@leyyo/core": "^2.0.140",
     "@leyyo/entity-types": "^2.0.16",
     "@leyyo/history-types": "^0.1.0",
     "@leyyo/http": "^2.0.16"
   },
   "devDependencies": {
     "@leyyo/common-http": "^2.0.46",
-    "@leyyo/core": "^2.0.137",
+    "@leyyo/core": "^2.0.140",
     "@leyyo/entity-types": "^2.0.16",
     "@leyyo/history-types": "*",
     "@leyyo/http": "^2.0.16",
