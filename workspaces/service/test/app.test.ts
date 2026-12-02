@@ -34,7 +34,7 @@ const app = vitestKit.useTestApp({
   config: {
     DEPLOY_ENV: 'test',
     HISTORY_ENTITIES: `${BIKE};${ORDER}`,
-    HISTORY_REMOTE_BASE_URL: 'http://history.test/history-service',
+    HISTORY_REMOTE_BASE_URL: 'https://history.test/history-service',
     SQL_MIGRATE_ON_START: 'true',
     // The key ring of the protected values that entity-mono writes (`@Pii`, `@Encrypted`).
     PROTECT_MASTER_KEYS: randomBytes(32).toString('base64'),
