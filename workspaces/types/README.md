@@ -58,7 +58,7 @@ import { HistoryEventItems, type HistoryEntry, type HistoryList } from '@leyyo/h
   each part left out when empty; `{}` when nothing was known (a job without a caller).
 - `at` is ISO 8601 in UTC.
 - A value with `isProtected` is a payload of `@leyyo/protect` as entity-mono wrote it; the service
-  never shows it in clear.
+  never shows it in clear (history-t18).
 - The en texts of `HistoryEvent` are in `src/assets/i18n/en.json` (`leyyo.history.HistoryEvent`).
 
 It is environment-agnostic (`x-js-component`) because front ends show the history of a record and

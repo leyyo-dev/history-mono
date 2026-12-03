@@ -48,8 +48,8 @@ in SQL and serves them through `HistoryApi` of `@leyyo/history-contracts`. A Ley
   `correlation-id` header, answered as `correlationId` and filtered with `eq` / `in`. Delivery is at
   least once: a row is unique by its event id, the `event-id` header of the outbox relay
   (`EVENT_ID_HEADER` of `@leyyo/entity` 2.0.40 and later), and a second copy is dropped
-  (`INSERT ... ON CONFLICT (event_id) DO NOTHING`); a record created again under the same id keeps
-  the events of both. An event without the header (an older producer) takes the key
+  (`INSERT ... ON CONFLICT (event_id) DO NOTHING`; history-t9); a record created again under the
+  same id keeps the events of both (history-t36). An event without the header (an older producer) takes the key
   `key:{entity}|{record_id}|{revision}|{event}|{isolation}` as its id, so its copies are still
   dropped, as before migration V005. Data of another shape is logged and skipped. An event
   without a time takes the time it is kept.
