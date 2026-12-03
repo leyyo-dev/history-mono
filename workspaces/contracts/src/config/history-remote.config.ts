@@ -11,5 +11,7 @@ export class HistoryRemoteConfig {
    * `HISTORY_REMOTE_BASE_URL`: the address of the history service with its context path
    * (`http://history-service:7252/history-service`).
    */
-  @Field('leyyo.core.PlainText') @Url() baseUrl!: string;
+  @Field('leyyo.core.PlainText')
+  @Url()
+  baseUrl!: string;
 }

@@ -21,59 +21,85 @@ import type { HistoryEntry, HistoryEvent, HistoryValue } from '@leyyo/history-ty
  */
 @Fqn('leyyo.history.HistoryValue')
 export class HistoryValueDto implements HistoryValue {
-  @Field('unknown') before?: unknown;
-  @Field('unknown') after?: unknown;
-  @Field('boolean | undefined') isProtected?: boolean;
+  @Field('unknown')
+  before?: unknown;
+  @Field('unknown')
+  after?: unknown;
+  @Field('boolean | undefined')
+  isProtected?: boolean;
 }
 
 /** Who wrote an entry, as ids (`SysUser` of `@leyyo/entity-types`). */
 @Fqn('leyyo.history.HistoryWriter')
 export class HistoryWriterDto implements SysUser {
-  @Field('string | undefined') user?: string;
-  @Field('string | undefined') client?: string;
-  @Field('string | undefined') actor?: string;
-  @Field('string | undefined') kind?: string;
-  @Field('string | undefined') source?: string;
+  @Field('string | undefined')
+  user?: string;
+  @Field('string | undefined')
+  client?: string;
+  @Field('string | undefined')
+  actor?: string;
+  @Field('string | undefined')
+  kind?: string;
+  @Field('string | undefined')
+  source?: string;
 }
 
 /** One thing that happened to a record. */
 @Fqn('leyyo.history.HistoryEntry')
 export class HistoryEntryDto implements HistoryEntry {
-  @Field('string') id!: string;
-  @Field('string') entity!: string;
-  @Field('string') recordId!: string;
-  @Field('leyyo.history.HistoryEvent') event!: HistoryEvent;
-  @Field('leyyo.core.Integer') revision!: number;
+  @Field('string')
+  id!: string;
+  @Field('string')
+  entity!: string;
+  @Field('string')
+  recordId!: string;
+  @Field('leyyo.history.HistoryEvent')
+  event!: HistoryEvent;
+  @Field('leyyo.core.Integer')
+  revision!: number;
   /**
    * When the record was written (ISO 8601, UTC).
    * @see ISO 8601
    */
-  @Field('string') at!: string;
+  @Field('string')
+  at!: string;
   /** Who wrote it, as ids; `{}` when nothing was known. */
-  @Field('leyyo.history.HistoryWriter') by!: SysUser;
-  @Field('boolean') isSystem!: boolean;
-  @Field('Record<string, string> | undefined') isolation?: Record<string, string>;
-  @Field('string | undefined') trashId?: string;
-  @Field('string[] | undefined') fields?: string[];
+  @Field('leyyo.history.HistoryWriter')
+  by!: SysUser;
+  @Field('boolean')
+  isSystem!: boolean;
+  @Field('Record<string, string> | undefined')
+  isolation?: Record<string, string>;
+  @Field('string | undefined')
+  trashId?: string;
+  @Field('string[] | undefined')
+  fields?: string[];
   @Field('Record<string, leyyo.history.HistoryValue> | undefined')
   values?: Record<string, HistoryValueDto>;
   /** The correlation id of the request that wrote the record; missing when the event had none. */
-  @Field('string | undefined') correlationId?: string;
+  @Field('string | undefined')
+  correlationId?: string;
 }
 
 /** The record whose history is read, and the page of it. */
 @Fqn('leyyo.history.HistoryRecordQuery')
 export class HistoryRecordQuery extends PageQuery {
   /** The FQN of the record's entity (`velo.catalog.Bike`). */
-  @Path() @Field('leyyo.core.PlainText') entity!: string;
+  @Path()
+  @Field('leyyo.core.PlainText')
+  entity!: string;
   /** The id of the record. */
-  @Path() @Field('leyyo.core.PlainText') recordId!: string;
+  @Path()
+  @Field('leyyo.core.PlainText')
+  recordId!: string;
   /**
    * The isolation of the record: the JSON text of its isolation values (`{"branch":"kadikoy"}`),
    * `{}` for a global entity. Record ids may repeat across tenants; left out, the record id must
    * have entries in one isolation only (else a 400 whose params name `isolation`).
    */
-  @Query() @Field('string | undefined') isolation?: string;
+  @Query()
+  @Field('string | undefined')
+  isolation?: string;
 }
 
 /**

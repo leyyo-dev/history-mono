@@ -80,7 +80,8 @@ import { HistoryRemote } from '@leyyo/history-contracts';
 
 @Injectable()
 export class BikeAudit {
-  @Inject(HistoryRemote) private accessor _history!: HistoryRemote;
+  @Inject(HistoryRemote)
+  private accessor _history!: HistoryRemote;
 
   async lastChanges(bikeId: string) {
     return this._history.record({

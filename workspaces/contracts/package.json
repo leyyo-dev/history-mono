@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/history-contracts",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "description": "The contract of the history API (HistoryApi) and its remote, for the services that read the history",
   "keywords": [
     "leyyo",

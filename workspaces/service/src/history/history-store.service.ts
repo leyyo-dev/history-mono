@@ -46,7 +46,8 @@ export interface HistoryEventMeta {
  */
 @Injectable()
 export class HistoryStore {
-  @InjectSql() private accessor _db!: SqlBase;
+  @InjectSql()
+  private accessor _db!: SqlBase;
   private _sql: HistorySql | undefined;
 
   /**

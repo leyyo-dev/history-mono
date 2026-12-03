@@ -22,7 +22,8 @@ const CORRELATION_HEADER = 'correlation-id';
  */
 @Injectable()
 export class HistoryConsumer {
-  @Inject(HistoryStore) private accessor _store!: HistoryStore;
+  @Inject(HistoryStore)
+  private accessor _store!: HistoryStore;
   private _subscription: Subscription | undefined;
 
   /**

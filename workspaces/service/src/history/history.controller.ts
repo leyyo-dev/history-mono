@@ -10,7 +10,8 @@ import { HistoryStore } from './history-store.service.ts';
 @Controller()
 export class HistoryController extends HistoryApi {
   /** The history, from the container: resolved at its first read, replaced by a test's override. */
-  @Inject(HistoryStore) private accessor _store!: HistoryStore;
+  @Inject(HistoryStore)
+  private accessor _store!: HistoryStore;
 
   /** The history of one record, the newest first, cut to the page. */
   override record(input: HistoryRecordQuery): Promise<HttpList<HistoryEntry>> {
