@@ -1,0 +1,18 @@
+{
+  "leyyo.history.service.HistoryBrokerDriver": "2.0.0",
+  "leyyo.history.service.HistoryBrokerDriver#kafka": "2.0.0",
+  "leyyo.history.service.HistoryBrokerDriver#nats": "2.0.0",
+  "leyyo.history.service.HistoryBrokerDriver#rabbitmq": "2.0.0",
+  "leyyo.history.service.HistoryConfig": "2.0.0",
+  "leyyo.history.service.HistoryConfig.brokerDriver": "2.0.0",
+  "leyyo.history.service.HistoryConfig.entities": "2.0.0",
+  "leyyo.history.service.HistoryConfig.fromBeginning": "2.0.0",
+  "leyyo.history.service.HistoryController": "2.0.0",
+  "leyyo.history.service.HistoryController.filter": "2.0.0",
+  "leyyo.history.service.HistoryController.record": "2.0.0",
+  "leyyo.history.service.PrjConfig": "2.0.0",
+  "leyyo.history.service.PrjConfig.contextPath": "2.0.0",
+  "leyyo.history.service.PrjConfig.host": "2.0.0",
+  "leyyo.history.service.PrjConfig.port": "2.0.0",
+  "leyyo.history.service.PrjConfig.subDomain": "2.0.0"
+}

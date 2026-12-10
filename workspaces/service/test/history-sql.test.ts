@@ -2,7 +2,12 @@ import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { BadRequestError, DeveloperError } from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
-import { HttpFilterCondition, HttpFilterOrder, HttpFilterRequest } from '@leyyo/common-http';
+import {
+  HttpFilterCondition,
+  HttpFilterGroup,
+  HttpFilterOrder,
+  HttpFilterRequest,
+} from '@leyyo/common-http';
 import { HistorySql } from '../src/history/history-sql.ts';
 
 /** A condition as the pipeline builds it from a body. */
@@ -14,7 +19,7 @@ const condition = (name: string, op: string, values?: unknown[]): HttpFilterCond
   });
 
 /** A filter request with these conditions, as the pipeline builds it from a body. */
-const filterOf = (...where: HttpFilterCondition[]): HttpFilterRequest =>
+const filterOf = (...where: (HttpFilterCondition | HttpFilterGroup)[]): HttpFilterRequest =>
   Object.assign(new HttpFilterRequest(), { where });
 
 describe('the statements of a database', () => {
@@ -112,5 +117,22 @@ describe('the statements of a database', () => {
       pg.ofFilter(filterOf(condition('correlationId', 'eq', ['req-1']))).where,
       'WHERE correlation_id = $1',
     );
+  });
+});
+
+describe('groups of a filter', () => {
+  test('[history-t45] a group joins its conditions with OR in parentheses; it needs two', () => {
+    const pg = new HistorySql('postgres');
+    const group = Object.assign(new HttpFilterGroup(), {
+      or: [
+        condition('event', 'eq', ['record-created']),
+        condition('event', 'eq', ['record-removed']),
+      ],
+    });
+    const parts = pg.ofFilter(filterOf(group, condition('entity', 'eq', ['velo.Bike'])));
+    assert.match(parts.where, /^WHERE \(\(.*\$1.*\) OR \(.*\$2.*\)\) AND .*\$3/);
+    testMatch.same(parts.params, ['record-created', 'record-removed', 'velo.Bike']);
+    const alone = Object.assign(new HttpFilterGroup(), { or: [condition('event', 'eq', ['x'])] });
+    assert.throws(() => pg.ofFilter(filterOf(alone)), BadRequestError);
   });
 });

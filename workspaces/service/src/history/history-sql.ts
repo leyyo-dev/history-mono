@@ -1,5 +1,10 @@
 import { BadRequestError, DeveloperError } from '@leyyo/core';
-import type { HttpFilterCondition, HttpFilterOrder, HttpFilterRequest } from '@leyyo/common-http';
+import type {
+  HttpFilterCondition,
+  HttpFilterGroup,
+  HttpFilterOrder,
+  HttpFilterRequest,
+} from '@leyyo/common-http';
 import { HistoryEventItems } from '@leyyo/history-types';
 
 /** A statement and its parameters, in the form of the database it is built for. */
@@ -242,13 +247,18 @@ export class HistorySql {
 
   /**
    * The conditions and the sort of a filter request: the search (`query`, in the entity, the
-   * record id, the event and the user, case-insensitive), the conditions joined with AND, and the
+   * record id, the event and the user, case-insensitive), the conditions joined with AND (a group of
+   * them with OR), and the
    * sort (the newest first without one).
    * @throws {BadRequestError} for a field, an operator, values or a direction the list does not take.
    */
   ofFilter(input: HttpFilterRequest): HistoryQueryParts {
     const params = new ParamList(this._isPostgres);
-    const conditions = (input.where ?? []).map((c, index) => this._condition(c, index, params));
+    const conditions = (input.where ?? []).map((c, index) =>
+      'or' in c
+        ? this._group(c, index, params)
+        : this._condition(c, `where.${String(index)}`, params),
+    );
     const query = input.query?.trim().toLowerCase() ?? '';
     if (query !== '') {
       const columns = ['entity', 'record_id', 'event', "COALESCE(by_user, '')"];
@@ -286,9 +296,21 @@ export class HistorySql {
     };
   }
 
+  /** A group of conditions joined with OR, two at least. */
+  private _group(group: HttpFilterGroup, index: number, params: ParamList): string {
+    const at = `where.${String(index)}.or`;
+    if (group.or.length < 2) {
+      throw new BadRequestError(`${at} holds two conditions at least`, {
+        field: at,
+        count: group.or.length,
+      });
+    }
+    const parts = group.or.map((c, inner) => this._condition(c, `${at}.${String(inner)}`, params));
+    return `(${parts.map((p) => `(${p})`).join(' OR ')})`;
+  }
+
   /** One condition, checked against the allow list. */
-  private _condition(c: HttpFilterCondition, index: number, params: ParamList): string {
-    const at = `where.${String(index)}`;
+  private _condition(c: HttpFilterCondition, at: string, params: ParamList): string {
     const field = Object.hasOwn(FIELDS, c.name) ? FIELDS[c.name] : undefined;
     if (field === undefined) {
       throw new BadRequestError(
