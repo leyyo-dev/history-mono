@@ -10,7 +10,6 @@ import { BrokerMemory } from '@leyyo/broker/testing';
 import { entityNames, EVENT_ID_HEADER, type EntityEventData } from '@leyyo/entity';
 import { HistoryRecordQuery, HistoryRemote } from '@leyyo/history-contracts';
 import { dataProtection } from '@leyyo/protect';
-import { MemoryKeyStore } from '@leyyo/protect/testing';
 import type { HistoryEntry, HistoryEvent } from '@leyyo/history-types';
 import type { HttpReply } from '@leyyo/server';
 import { sqls } from '@leyyo/sql';
@@ -46,7 +45,7 @@ const app = vitestKit.useTestApp({
     packageAssets.useAppDir(ASSETS);
     SqlSqlite.create().configure({ file: ':memory:' }).attach();
     BrokerMemory.create().configure({}).attach();
-    dataProtection.configure({ store: new MemoryKeyStore() });
+    dataProtection.attachMemory();
   },
 });
 
