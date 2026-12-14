@@ -13,6 +13,5 @@
   "leyyo.history.service.PrjConfig": "2.0.0",
   "leyyo.history.service.PrjConfig.contextPath": "2.0.0",
   "leyyo.history.service.PrjConfig.host": "2.0.0",
-  "leyyo.history.service.PrjConfig.port": "2.0.0",
   "leyyo.history.service.PrjConfig.subDomain": "2.0.0"
 }

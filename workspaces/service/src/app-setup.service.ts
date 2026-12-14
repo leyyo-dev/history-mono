@@ -12,7 +12,7 @@ const log = logger.named(FQN.of('HistoryAppSetup'));
 
 /**
  * Attaches what the application runs on once its config is loaded, before the hosts open them:
- * the HTTP server on `PRJ_PORT` under `PRJ_CONTEXT_PATH`, the PostgreSQL connection `main`
+ * the HTTP server on `PORT` under `PRJ_CONTEXT_PATH`, the PostgreSQL connection `main`
  * (`SQL_POSTGRES_*`) and the broker of `HISTORY_BROKER_DRIVER` (its package is loaded only then;
  * it reads its own `BROKER_*` keys). What is attached before the start is kept: the in-memory
  * server, the SQLite database and the memory broker the tests attach.
@@ -24,9 +24,7 @@ export class HistoryAppSetup {
   async attach(): Promise<void> {
     if (provider.find(HttpServerProvider) === undefined) {
       const prj = config.get(PrjConfig);
-      NodeHttpProvider.create()
-        .http({ port: prj.port, host: prj.host, contextPath: prj.contextPath })
-        .attach();
+      NodeHttpProvider.create().http({ host: prj.host, contextPath: prj.contextPath }).attach();
     }
     if (sqls.find() === undefined) {
       SqlPostgres.create().configure(SQL_POSTGRES_CONFIG).attach();
