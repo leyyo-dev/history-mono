@@ -7,6 +7,7 @@
   "leyyo.history.service.HistoryConfig.brokerDriver": "2.0.0",
   "leyyo.history.service.HistoryConfig.entities": "2.0.0",
   "leyyo.history.service.HistoryConfig.fromBeginning": "2.0.0",
+  "leyyo.history.service.HistoryConfig.retentionDays": "2.0.0",
   "leyyo.history.service.HistoryController": "2.0.0",
   "leyyo.history.service.HistoryController.filter": "2.0.0",
   "leyyo.history.service.HistoryController.record": "2.0.0",

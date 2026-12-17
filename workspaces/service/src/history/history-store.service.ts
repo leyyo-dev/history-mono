@@ -41,7 +41,8 @@ export interface HistoryEventMeta {
 
 /**
  * The history of records in the table `histories` of the SQL connection `main`, append-only:
- * entries are added once per event and never updated or deleted. Values are kept as they came, a
+ * entries are added once per event and never updated; only the retention purge deletes them
+ * (`HISTORY_RETENTION_DAYS`). Values are kept as they came, a
  * protected one (`isProtected`) as its `@leyyo/protect` payload; the store never reads it.
  */
 @Injectable()
@@ -91,6 +92,17 @@ export class HistoryStore {
     ]);
     const { affected } = await this._db.execute(text, params);
     return affected > 0;
+  }
+
+  /**
+   * Deletes every entry whose event is older than `before`, the only delete of the table; run
+   * again it deletes nothing more, so every pod may run it.
+   * @returns how many entries were deleted.
+   */
+  async purge(before: Date): Promise<number> {
+    const { sql, params } = this._sqlOf().purge(before.toISOString());
+    const { affected } = await this._db.execute(sql, params);
+    return affected;
   }
 
   /**

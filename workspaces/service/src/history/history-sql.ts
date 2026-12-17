@@ -196,6 +196,12 @@ export class HistorySql {
     };
   }
 
+  /** The delete of the retention purge: every entry whose event is older than `before` (ISO). */
+  purge(before: string): HistoryStatement {
+    const params = new ParamList(this._isPostgres);
+    return { sql: `DELETE FROM histories WHERE at < ${params.add(before)}`, params: params.values };
+  }
+
   /**
    * The conditions and the sort of the history of one record in one isolation (its
    * `isolationKey`), the newest first.

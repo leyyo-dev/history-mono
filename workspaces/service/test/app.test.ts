@@ -16,7 +16,8 @@ import { sqls } from '@leyyo/sql';
 import { SqlSqlite } from '@leyyo/sql-sqlite';
 import { vitestKit } from '@leyyo/test/vitest';
 import { veloFactories, veloFqns, veloPeople } from '@leyyo/test-velo';
-import '../src/index.ts';
+import { scheduler } from '@leyyo/scheduler';
+import { HistoryRetentionScheduler, HistoryStore } from '../src/index.ts';
 
 type Json = Record<string, unknown>;
 
@@ -582,5 +583,28 @@ describe('the remote', () => {
       ['record-removed', 'record-recovered', 'record-trashed'],
     );
     testMatch.same(list.pagination, { limit: 3, offset: 0, total: 5 });
+  });
+});
+
+// Last: the purge deletes the older entries of every test before it.
+describe('the retention purge', () => {
+  test('[history-t46] the purge deletes the entries older than its time; the job keeps all at 0 days', async () => {
+    const old = veloFactories.bikes.make();
+    const [[event, data]] = lifecycleOf(old.id) as [[HistoryEvent, EntityEventData]];
+    await publish(event, data);
+    await publish('record-updated', { ...data, revision: 2, at: new Date().toISOString() });
+    // HISTORY_RETENTION_DAYS is 0 here: the job runs and deletes nothing.
+    const run = scheduler.trigger(HistoryRetentionScheduler);
+    testMatch.like(await run.finished, { result: { deleted: 0 } });
+    assert.equal((await historyOf(BIKE, old.id)).items.length, 2);
+    const store = app().get(HistoryStore);
+    // Only the entry of 2026-11-20 is older than a day ago; run again, it deletes nothing more.
+    const dayAgo = new Date(Date.now() - 86_400_000);
+    assert.ok((await store.purge(dayAgo)) >= 1);
+    assert.equal(await store.purge(dayAgo), 0);
+    testMatch.same(
+      (await historyOf(BIKE, old.id)).items.map((i) => i.event),
+      ['record-updated'],
+    );
   });
 });

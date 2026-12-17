@@ -68,6 +68,7 @@ in SQL and serves them through `HistoryApi` of `@leyyo/history-contracts`. A Ley
 | SQL    | PostgreSQL, `@leyyo/sql-postgres` (`SQL_POSTGRES_*`), connection `main`                                                                                 | SQLite in memory, `@leyyo/sql-sqlite`        |
 | Broker | `HISTORY_BROKER_DRIVER`: `kafka` (default, `@leyyo/broker-kafka`), `nats` or `rabbitmq`, broker `main`; the driver's package is loaded only when chosen | the memory broker of `@leyyo/broker/testing` |
 | HTTP   | `@leyyo/server-node` on `PORT`                                                                                                                          | the in-memory server of the test kit         |
+| Jobs   | `@leyyo/scheduler-croner`, runs kept in memory (the retention purge is an idempotent delete every pod may run)                                          | the same                                     |
 
 `HistoryAppSetup` attaches them at bootstrap, before `SqlHost` and `BrokerHost` open them, and
 keeps what was attached before the start (what the tests attach). Kafka is the default since it
@@ -82,17 +83,18 @@ run at start with `SQL_MIGRATE_ON_START=true` or by `leyyo run sql.migrate`.
 
 Copy `.env.example` to `.env`. Every key of the service:
 
-| Key                      | Default           | What it is                                                                     |
-| ------------------------ | ----------------- | ------------------------------------------------------------------------------ |
-| `HISTORY_ENTITIES`       | (required)        | the entity FQNs whose history is kept, separated by `;`                        |
-| `HISTORY_FROM_BEGINNING` | `true`            | a new consumer group starts at the oldest message                              |
-| `HISTORY_BROKER_DRIVER`  | `kafka`           | `kafka`, `nats` or `rabbitmq`; the driver reads its own `BROKER_*` keys        |
-| `PRJ_CONTEXT_PATH`       | `history-service` | the prefix of every route                                                      |
-| `PORT`                   | `8040`            | the port (`SERVER_PORT` wins); `.env.example` sets `7252`, free in the catalog |
-| `PRJ_HOST`               | `0.0.0.0`         | the address the server listens on                                              |
-| `PRJ_SUB_DOMAIN`         |                   | the subdomain, when it has one                                                 |
-| `SQL_POSTGRES_*`         |                   | the database (`SqlPostgresConfig` of `@leyyo/sql-postgres`)                    |
-| `SQL_MIGRATE_ON_START`   | `false`           | runs the migrations at start (`@leyyo/sql-migrate`); `true` in `.env.example`  |
+| Key                      | Default           | What it is                                                                       |
+| ------------------------ | ----------------- | -------------------------------------------------------------------------------- |
+| `HISTORY_ENTITIES`       | (required)        | the entity FQNs whose history is kept, separated by `;`                          |
+| `HISTORY_FROM_BEGINNING` | `true`            | a new consumer group starts at the oldest message                                |
+| `HISTORY_BROKER_DRIVER`  | `kafka`           | `kafka`, `nats` or `rabbitmq`; the driver reads its own `BROKER_*` keys          |
+| `HISTORY_RETENTION_DAYS` | `0`               | days an entry is kept by its `at`; a daily purge deletes older ones; 0 keeps all |
+| `PRJ_CONTEXT_PATH`       | `history-service` | the prefix of every route                                                        |
+| `PORT`                   | `8040`            | the port (`SERVER_PORT` wins); `.env.example` sets `7252`, free in the catalog   |
+| `PRJ_HOST`               | `0.0.0.0`         | the address the server listens on                                                |
+| `PRJ_SUB_DOMAIN`         |                   | the subdomain, when it has one                                                   |
+| `SQL_POSTGRES_*`         |                   | the database (`SqlPostgresConfig` of `@leyyo/sql-postgres`)                      |
+| `SQL_MIGRATE_ON_START`   | `false`           | runs the migrations at start (`@leyyo/sql-migrate`); `true` in `.env.example`    |
 
 ## Running
 

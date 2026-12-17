@@ -25,4 +25,11 @@ export class HistoryConfig {
    */
   @Field('leyyo.history.service.HistoryBrokerDriver')
   brokerDriver: HistoryBrokerDriver = 'kafka';
+  /**
+   * `HISTORY_RETENTION_DAYS`: how many days an entry is kept, by the time of its event (`at`); a
+   * daily job (`HistoryRetentionScheduler`, 03:00 UTC) deletes the older ones. `0`, the default,
+   * keeps every entry.
+   */
+  @Field('leyyo.core.Integer')
+  retentionDays = 0;
 }

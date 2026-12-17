@@ -1,5 +1,7 @@
 import { config, Injectable, logger, OnBootstrap, provider } from '@leyyo/core';
 import { BrokerHost, brokers } from '@leyyo/broker';
+import { SchedulerHost, SchedulerProvider, schedulers } from '@leyyo/scheduler';
+import { CronerProvider } from '@leyyo/scheduler-croner';
 import { HttpServerProvider } from '@leyyo/server';
 import { NodeHttpProvider } from '@leyyo/server-node';
 import { SqlHost, sqls } from '@leyyo/sql';
@@ -14,13 +16,14 @@ const log = logger.named(FQN.of('HistoryAppSetup'));
  * Attaches what the application runs on once its config is loaded, before the hosts open them:
  * the HTTP server on `PORT` under `PRJ_CONTEXT_PATH`, the PostgreSQL connection `main`
  * (`SQL_POSTGRES_*`) and the broker of `HISTORY_BROKER_DRIVER` (its package is loaded only then;
- * it reads its own `BROKER_*` keys). What is attached before the start is kept: the in-memory
+ * it reads its own `BROKER_*` keys) and the scheduler of the retention purge (croner, runs in
+ * memory). What is attached before the start is kept: the in-memory
  * server, the SQLite database and the memory broker the tests attach.
  */
 @Injectable()
 export class HistoryAppSetup {
   /** Attaches the HTTP server, the database and the broker, unless they are attached already. */
-  @OnBootstrap({ before: [SqlHost, BrokerHost] })
+  @OnBootstrap({ before: [SqlHost, BrokerHost, SchedulerHost] })
   async attach(): Promise<void> {
     if (provider.find(HttpServerProvider) === undefined) {
       const prj = config.get(PrjConfig);
@@ -31,6 +34,23 @@ export class HistoryAppSetup {
     }
     if (brokers.find() === undefined) {
       await this._attachBroker();
+    }
+    this._attachScheduler();
+  }
+
+  /**
+   * The scheduler of the retention purge (`HistoryRetentionScheduler`): croner times it, and its
+   * runs are kept in memory, since the purge is an idempotent delete by time that every pod may
+   * run; no store of runs is needed (history-3). What is attached before the start is kept.
+   */
+  private _attachScheduler(): void {
+    if (schedulers.find() === undefined) {
+      schedulers.attachMemory('main', {
+        memory: { reason: 'the history purge is an idempotent delete that every pod may run' },
+      });
+    }
+    if (provider.find(SchedulerProvider) === undefined) {
+      CronerProvider.create().attach();
     }
   }
 

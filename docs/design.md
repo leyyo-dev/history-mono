@@ -61,7 +61,10 @@ entity-mono's job (the user, 2026-11-18).
   kept before it took it from `isolation`); indexes on `(entity, record_id, isolation_key, at)`, `(at)` and `(correlation_id)` (`V002__histories_correlation.sql`). `by` is sent as the event said it, ids never named
   (the user, 2026-11-25); an event of an older `@leyyo/entity` with the tuple
   `[client, user?, actor?]` is read too.
-  Nothing is ever updated or deleted by the service (a retention purge is later).
+  Nothing is ever updated by the service; the only delete is the retention purge
+  (`HISTORY_RETENTION_DAYS`, `HistoryRetentionScheduler`, daily at 03:00 UTC, by `at` on its
+  index; history-3, 2026-12-17). Its runs are kept in memory: the delete is idempotent, so every
+  pod may run it and no store of runs (a table) is needed.
 - Protected values are kept as they came (`@leyyo/protect` payloads with `isProtected`): the
   service holds no key ring in this phase and never shows a protected value in clear.
 
@@ -97,5 +100,4 @@ entity-mono's job (the user, 2026-11-18).
 
 - Showing protected values to callers with a permission, through a key ring of `@leyyo/protect`.
 - The permissions of the routes (`@leyyo/security`), once the service runs behind the gateway.
-- A retention purge (`HISTORY_RETENTION_DAYS`) as a scheduled job.
 - The entities from the hub instead of `HISTORY_ENTITIES`.
