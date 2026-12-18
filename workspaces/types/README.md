@@ -51,14 +51,15 @@ import { HistoryEventItems, type HistoryEntry, type HistoryList } from '@leyyo/h
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `HistoryEvent`, `HistoryEventItems` | `record-created`, `record-updated`, `record-trashed`, `record-recovered`, `record-removed`                                                      |
 | `HistoryEntry`                      | one entry: `id`, `entity`, `recordId`, `event`, `revision`, `at`, `by`, `isSystem`, `isolation`, `trashId`, `fields`, `values`, `correlationId` |
-| `HistoryValue`                      | an `@InHistory` field: `before`, `after`, `isProtected`                                                                                         |
+| `HistoryValue`                      | an `@InHistory` field: `before`, `after`, `isProtected`, `isRevealed`                                                                           |
 | `HistoryList`                       | the answer of the routes, `{ items, pagination }` (`ListResponse` of `@leyyo/entity-types`)                                                     |
 
 - `by` is the `SysUser` of `@leyyo/entity-types`, ids: `{ user, client, actor, kind, source }`,
   each part left out when empty; `{}` when nothing was known (a job without a caller).
 - `at` is ISO 8601 in UTC.
-- A value with `isProtected` is a payload of `@leyyo/protect` as entity-mono wrote it; the service
-  never shows it in clear (history-t18).
+- A value with `isProtected` is a payload of `@leyyo/protect` as entity-mono wrote it (history-t18),
+  unless `isRevealed`: then `before` and `after` are in clear, for a caller with
+  `history:read-protected` whose service's key ring opened them (history-t48).
 - The en texts of `HistoryEvent` are in `src/assets/i18n/en.json` (`leyyo.history.HistoryEvent`).
 
 It is environment-agnostic (`x-js-component`) because front ends show the history of a record and

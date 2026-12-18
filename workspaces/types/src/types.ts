@@ -10,8 +10,16 @@ import type { HistoryEvent } from './history-event.ts';
 export interface HistoryValue {
   before?: unknown;
   after?: unknown;
-  /** Whether `before` and `after` are payloads of `@leyyo/protect`. */
+  /**
+   * Whether the field is protected (`@Pii`, `@Encrypted`): `before` and `after` are payloads of
+   * `@leyyo/protect`, unless `isRevealed`.
+   */
   isProtected?: boolean;
+  /**
+   * Whether `before` and `after` of a protected field are shown in clear: the caller holds
+   * `history:read-protected` and the key ring of the service opened them.
+   */
+  isRevealed?: boolean;
 }
 
 /** One thing that happened to a record, as the history service keeps it. */

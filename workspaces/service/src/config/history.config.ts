@@ -7,11 +7,12 @@ import { FQN } from '../namespace.ts';
 export class HistoryConfig {
   /**
    * `HISTORY_ENTITIES`: the FQNs of the entities whose records the service keeps the history of,
-   * separated by `;` (`velo.orders.Order;velo.catalog.Bike`). At bootstrap it subscribes to the
-   * five record topics of each.
+   * separated by `;` (`velo.orders.Order;velo.catalog.Bike`), besides those the hub names
+   * (`history.entities`, `history.entity-appeared`; history-4). At bootstrap it subscribes to the
+   * five record topics of each. Empty, the default, the service follows the hub's entities alone.
    */
   @Field('List<leyyo.core.PlainText>')
-  entities!: string[];
+  entities: string[] = [];
   /**
    * `HISTORY_FROM_BEGINNING`: a new consumer group starts at the oldest message the broker keeps,
    * so a new service keeps what was published before it started.

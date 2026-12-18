@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { asl, packageAssets } from '@leyyo/core';
@@ -10,6 +10,7 @@ import { BrokerMemory } from '@leyyo/broker/testing';
 import { entityNames, EVENT_ID_HEADER, type EntityEventData } from '@leyyo/entity';
 import { HistoryRecordQuery, HistoryRemote } from '@leyyo/history-contracts';
 import { dataProtection } from '@leyyo/protect';
+import { TestSecurityProvider } from '@leyyo/security/testing';
 import type { HistoryEntry, HistoryEvent } from '@leyyo/history-types';
 import type { HttpReply } from '@leyyo/server';
 import { sqls } from '@leyyo/sql';
@@ -29,6 +30,10 @@ const ASSETS = fileURLToPath(new URL('../src/assets', import.meta.url));
 const DEFNE = veloPeople.find((p) => p.id === 'defne-yildirim')?.id ?? '';
 /** The client the staff works with. */
 const CLIENT = 'velo-backoffice';
+/** The permission that reads the history (`this:read` of the service, project group `history`). */
+const READ = 'history:read';
+/** The permission that shows protected values in clear. */
+const READ_PROTECTED = 'history:read-protected';
 
 const app = vitestKit.useTestApp({
   config: {
@@ -47,6 +52,10 @@ const app = vitestKit.useTestApp({
     SqlSqlite.create().configure({ file: ':memory:' }).attach();
     BrokerMemory.create().configure({}).attach();
     dataProtection.attachMemory();
+    // The caller of the routes: a member of the staff who may read the history.
+    TestSecurityProvider.create()
+      .test({ identity: { sub: DEFNE, permissions: [READ] } })
+      .attach();
   },
 });
 
@@ -82,12 +91,23 @@ const publish = async (
   await broker().drain();
 };
 
-/** Sends a request to the application's in-memory server, below its context path. */
-const send = (method: 'GET' | 'POST', path: string, body?: Json): Promise<HttpReply> =>
+/**
+ * Sends a request to the application's in-memory server, below its context path, as the staff
+ * member of the provider's identity, or as the caller of `permissions` when given.
+ */
+const send = (
+  method: 'GET' | 'POST',
+  path: string,
+  body?: Json,
+  permissions?: string[],
+): Promise<HttpReply> =>
   app().inject({
     method,
     path: `/history-service${path}`,
     ...(body === undefined ? {} : { body }),
+    ...(permissions === undefined
+      ? {}
+      : { headers: TestSecurityProvider.header({ sub: DEFNE, permissions }) }),
   });
 
 /** The list answer of a reply. */
@@ -540,24 +560,34 @@ describe('the correlation id', () => {
 });
 
 describe('protected values', () => {
-  test('[history-t18] a protected value comes back as it was stored, with isProtected', async () => {
+  /** An order of a branch with its customer's email protected as entity-mono protects it. */
+  const protectedOrder = async (
+    branch: string,
+    email: string,
+  ): Promise<{ id: string; payload: string }> => {
     const order = veloFactories.orders.make();
     // A payload of @leyyo/protect, made as entity-mono makes the value of a `@Pii` field in the
     // history: the purposes `entity.history.{entity}.{field}`, then each isolation value.
-    const protector = dataProtection
+    const payload = dataProtection
       .forPurpose(`entity.history.${ORDER}.email`)
-      .forPurpose(`branch=${order.branch}`);
-    const payload = protector.protect(JSON.stringify('defne@velo.example'));
+      .forPurpose(`branch=${branch}`)
+      .protect(JSON.stringify(email));
     await publish('record-created', {
       entity: ORDER,
       id: order.id,
       revision: 1,
       at: minute(10),
       by: { client: 'velo-web-shop', actor: 'checkout' },
-      isolation: { branch: order.branch },
+      isolation: { branch },
       values: { email: { after: payload, isProtected: true }, total: { after: 1499 } },
     });
-    const [entry] = (await historyOf(ORDER, order.id)).items;
+    return { id: order.id, payload };
+  };
+
+  test('[history-t18] a protected value comes back as it was stored, with isProtected', async () => {
+    const order = veloFactories.orders.make();
+    const { id, payload } = await protectedOrder(order.branch, 'defne@velo.example');
+    const [entry] = (await historyOf(ORDER, id)).items;
     testMatch.same(entry?.values, {
       email: { after: payload, isProtected: true },
       total: { after: 1499 },
@@ -565,9 +595,98 @@ describe('protected values', () => {
     testMatch.same(entry?.by, { client: 'velo-web-shop', actor: 'checkout' });
     testMatch.same(entry?.isolation, { branch: order.branch });
     // Kept byte for byte: the payload still opens with the key ring that made it.
+    const protector = dataProtection
+      .forPurpose(`entity.history.${ORDER}.email`)
+      .forPurpose(`branch=${order.branch}`);
     assert.equal(
       JSON.parse(protector.unprotect(String(entry?.values?.['email']?.after))),
       'defne@velo.example',
+    );
+  });
+
+  test('[history-t48] a caller with history:read-protected gets a protected value in clear', async () => {
+    const { branch } = veloFactories.orders.make();
+    const { id, payload } = await protectedOrder(branch, 'arda@velo.example');
+    const read = listOf(
+      await send('GET', `/histories/${ORDER}/${id}`, undefined, [READ, READ_PROTECTED]),
+    );
+    testMatch.same(read.items[0]?.values, {
+      email: { after: 'arda@velo.example', isProtected: true, isRevealed: true },
+      total: { after: 1499 },
+    });
+    // The filter answers it so too; a caller with history:read alone gets the payload.
+    const where = { where: [{ name: 'recordId', op: 'eq', values: [id] }] };
+    const found = listOf(await send('POST', '/histories/filter', where, [READ, READ_PROTECTED]));
+    testMatch.like(found.items[0]?.values, { email: { after: 'arda@velo.example' } });
+    const plain = listOf(await send('POST', '/histories/filter', where, [READ]));
+    testMatch.same(plain.items[0]?.values?.['email'], { after: payload, isProtected: true });
+  });
+
+  test('[history-t49] a payload the key ring cannot open stays as it came, and the read goes on', async () => {
+    const order = veloFactories.orders.make();
+    // Protected for another branch than the record's: its purposes do not match the record's.
+    const stray = dataProtection
+      .forPurpose(`entity.history.${ORDER}.email`)
+      .forPurpose('branch=elsewhere')
+      .protect(JSON.stringify('cem@velo.example'));
+    await publish('record-updated', {
+      entity: ORDER,
+      id: order.id,
+      revision: 2,
+      at: minute(11),
+      by: { client: CLIENT, user: DEFNE },
+      isolation: { branch: order.branch },
+      fields: ['email'],
+      values: { email: { before: stray, after: null, isProtected: true } },
+    });
+    const read = listOf(
+      await send('GET', `/histories/${ORDER}/${order.id}`, undefined, [READ, READ_PROTECTED]),
+    );
+    testMatch.same(read.items[0]?.values, {
+      email: { before: stray, after: null, isProtected: true },
+    });
+  });
+
+  test('[history-t50] an isolation value too long for a purpose is taken as its SHA-256', async () => {
+    const branch = `branch-${'x'.repeat(300)}`;
+    const order = veloFactories.orders.make();
+    const hash = createHash('sha256').update(branch).digest('hex');
+    const payload = dataProtection
+      .forPurpose(`entity.history.${ORDER}.email`)
+      .forPurpose(`branch#sha256=${hash}`)
+      .protect(JSON.stringify('ece@velo.example'));
+    await publish('record-created', {
+      entity: ORDER,
+      id: order.id,
+      revision: 1,
+      at: minute(12),
+      by: { client: CLIENT, user: DEFNE },
+      isolation: { branch },
+      values: { email: { after: payload, isProtected: true } },
+    });
+    const query = `?isolation=${encodeURIComponent(JSON.stringify({ branch }))}`;
+    const read = listOf(
+      await send('GET', `/histories/${ORDER}/${order.id}${query}`, undefined, [
+        READ,
+        READ_PROTECTED,
+      ]),
+    );
+    testMatch.same(read.items[0]?.values, {
+      email: { after: 'ece@velo.example', isProtected: true, isRevealed: true },
+    });
+  });
+});
+
+describe('the permissions of the routes', () => {
+  test('[history-t47] a caller without history:read is refused on both routes', async () => {
+    const record = await send('GET', `/histories/${BIKE}/${bike.id}`, undefined, []);
+    assert.equal(record.status, 403, JSON.stringify(record.body));
+    const filter = await send('POST', '/histories/filter', {}, ['history:write', READ_PROTECTED]);
+    assert.equal(filter.status, 403, JSON.stringify(filter.body));
+    // glo:read stands for the read of every service.
+    assert.equal(
+      (await send('GET', `/histories/${BIKE}/${bike.id}`, undefined, ['glo:read'])).status,
+      200,
     );
   });
 });

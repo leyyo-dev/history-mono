@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/history-contracts",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "The contract of the history API (HistoryApi) and its remote, for the services that read the history",
   "keywords": [
     "leyyo",
@@ -33,7 +33,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=24"

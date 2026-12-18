@@ -57,7 +57,8 @@ POST /history-service/histories/filter?limit=20
   filter finds all entries of one request (`correlationId` with `eq` or `in`): an entry leads to
   the logs and traces of that request, a request to every record it changed.
 - A personal value (`@Pii`, `@Encrypted`) stays protected in the history too: it is kept as the
-  payload entity-mono wrote, never in clear.
+  payload entity-mono wrote, never in clear; only a caller with `history:read-protected` reads it
+  in clear (below).
 
 **Why it is shaped this way.** Keeping the history is not entity-mono's job (the user,
 2026-11-18): a service of its own keeps the writes fast and lets the history grow apart from the
@@ -69,3 +70,76 @@ PostgreSQL in production and SQLite in the tests, and the filter checks every na
 against an allow list before anything reaches a statement.
 
 **history-u5**
+
+## Who may read the history, and its personal values (2026-12-18)
+
+**Situation.** The history of Velo's orders holds the customer's email and phone (`@Pii`). The
+branch staff must see who changed an order and when; only the data protection officer, answering
+a customer's request for their data, must see the email as it was before a change. Until now the
+history service answered anyone who reached it, and nobody could read a personal value in clear.
+
+**In NestJS.** A guard with a permission decorator on the controller (`@UseGuards(...)`,
+`@Permissions('history:read')`) written by the team, and for the personal values code that
+decrypts them with a key the audit service must somehow share with every writer.
+
+**What Leyyo offers.** The routes of `HistoryApi` need an authenticated caller with
+`history:read` (`@Authenticate`, `@LoadPermissions`, `@HasPermission('this:read')` of
+`@leyyo/security`; the application's security provider loads the grants from IAM). A caller that
+also holds `history:read-protected` gets the protected values in clear, opened with the key ring
+of `@leyyo/protect` under the purposes entity-mono protected them with:
+
+```json
+{
+  "email": {
+    "before": "defne@velo.example",
+    "after": "defne.y@velo.example",
+    "isProtected": true,
+    "isRevealed": true
+  }
+}
+```
+
+**What it brings.**
+
+- The history is closed by default: a caller without `history:read` gets a 403 on both routes
+  (history-t47).
+- Reading a personal value in clear is its own permission, given to few; everyone else gets the
+  payload with `isProtected` (history-t18, history-t48).
+- A payload the ring cannot open (another ring, a revoked key, another tenant's purposes) stays as
+  it came, and the read goes on (history-t49).
+
+**Why it is shaped this way.** The purposes carry the entity, the field and every isolation value,
+so a payload copied into another tenant's record never opens there. The service never imports
+`@leyyo/protect` itself: it finds `dataProtection` of the process, so a deployment without the key
+store of the writers starts as before and answers the payloads.
+
+**history-u56**
+
+## Following the entities the hub names (2026-12-18)
+
+**Situation.** Velo adds a rental service with its `velo.rental.Contract` entity. Its history must
+be kept from its first record, without editing `HISTORY_ENTITIES` and redeploying the history
+service each time a service adds an entity.
+
+**In NestJS.** The audit consumer's topic list is code or configuration; a new entity is a change
+and a deploy of the audit service.
+
+**What Leyyo offers.** The history service has an area `history` on the hub of `@leyyo/core`: at
+start it asks the central application for the entities (`history.entities`), and when one appears
+(`history.entity-appeared`, `{ "entity": "velo.rental.Contract" }`) every pod subscribes to its
+five record topics at once, in the same consumer group, from the oldest message the broker keeps.
+`HISTORY_ENTITIES` stays for the entities that are always followed, or a service without a hub.
+
+**What it brings.**
+
+- A new entity is followed without a deploy, with the events written before it appeared, as far as
+  the broker keeps them (history-t51, history-t52).
+- Data of another shape, or an FQN whose topics a broker would refuse, is logged and skipped; the
+  entities followed before stay (history-t53).
+
+**Why it is shaped this way.** The answer at start is the whole list, so a pod that starts late
+misses nothing; the change is one entity, so a broadcast never carries the whole list again.
+Subscribing again in the same group keeps the offsets of the topics already followed, so nothing
+is read twice and nothing is lost between the two subscriptions.
+
+**history-u57**

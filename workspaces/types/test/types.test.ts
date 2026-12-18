@@ -29,6 +29,7 @@ describe('an entry', () => {
       before?: unknown;
       after?: unknown;
       isProtected?: boolean;
+      isRevealed?: boolean;
     }>();
   });
 

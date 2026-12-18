@@ -72,6 +72,11 @@ the field takes.
 An entry (`HistoryEntryDto`) carries `correlationId`, the correlation id of the request that
 wrote the record, when the event had one.
 
+The service answers only an authenticated caller with `history:read` (else 401 or 403). A value of
+a protected field (`HistoryValueDto`) is the `@leyyo/protect` payload with `isProtected`; a caller
+that also holds `history:read-protected` gets it in clear, with `isRevealed`, when the service's
+key ring opens it.
+
 ## Calling the service
 
 ```ts

@@ -27,12 +27,23 @@ entity-mono's job (the user, 2026-11-18).
   (`SysUser`: client, user, actor), `isSystem`, and `values`: the `@InHistory` fields, their
   `before` / `after`, with `isProtected` when they are `@leyyo/protect` payloads (`@Pii`,
   `@Encrypted`).
-- Which entities: `HISTORY_ENTITIES` (`HistoryConfig`), their FQNs separated by `;`
-  (`velo.orders.Order;velo.catalog.Bike`). At bootstrap the service subscribes to the five record
-  topics of each, one consumer of the purpose `history` (`brokers.get().subscribe(...)` of
-  `@leyyo/broker`), from the beginning for a new group (`HISTORY_FROM_BEGINNING`, on by default)
-  so a new service keeps what was published before it started, as far as the broker keeps it.
-  Discovering the entities from the hub is later.
+- Which entities: those the hub names and those of `HISTORY_ENTITIES` (`HistoryConfig`, their
+  FQNs separated by `;`, `velo.orders.Order;velo.catalog.Bike`; empty by default). At bootstrap the
+  service subscribes to the five record topics of each, one consumer of the purpose `history`
+  (`brokers.get().subscribe(...)` of `@leyyo/broker`), from the beginning for a new group
+  (`HISTORY_FROM_BEGINNING`, on by default) so a new service keeps what was published before it
+  started, as far as the broker keeps it. Without any entity it subscribes to nothing and waits.
+- The entities from the hub (history-4, 2026-12-18): the service registers the hub area `history`
+  (`hub.area` of `@leyyo/core`; the area `entity` is entity-mono's). At start it asks
+  `history.entities` (`{ service }`, answered `{ entities: [...] }`, the whole list, which
+  replaces the hub's list before it); `history.entity-appeared` (`{ entity }`, `broadcast`: every
+  pod) adds one. A change subscribes again with every topic, in the same group, so the offsets of
+  the topics followed before stay and a new topic is read from its beginning; the subscriptions
+  take turns. An FQN of `HISTORY_ENTITIES` whose topics a broker would refuse fails the start; one
+  of the hub is logged and skipped, as is data of another shape. `HISTORY_ENTITIES` stays for the
+  entities always followed and for a service without a hub transport (nothing comes then).
+  Who publishes the list is the central application's: entity-mono's `entity.declared` carries no
+  entity list today (follow-up).
 - Delivery is at least once (the outbox relay, the broker's retries): an entry is unique by its
   event id and a second copy is dropped (`ON CONFLICT (event_id) DO NOTHING`). The outbox relay of
   `@leyyo/entity` 2.0.40 and later sends every event with its own id in the header `event-id`
@@ -65,8 +76,8 @@ entity-mono's job (the user, 2026-11-18).
   (`HISTORY_RETENTION_DAYS`, `HistoryRetentionScheduler`, daily at 03:00 UTC, by `at` on its
   index; history-3, 2026-12-17). Its runs are kept in memory: the delete is idempotent, so every
   pod may run it and no store of runs (a table) is needed.
-- Protected values are kept as they came (`@leyyo/protect` payloads with `isProtected`): the
-  service holds no key ring in this phase and never shows a protected value in clear.
+- Protected values are kept as they came (`@leyyo/protect` payloads with `isProtected`); the store
+  never opens them. They are opened only in an answer (section 5).
 
 ## 5. The API (`HistoryApi`, the `pag` rules)
 
@@ -92,12 +103,36 @@ entity-mono's job (the user, 2026-11-18).
 - The answer is `{ items, pagination: { limit, offset, total } }`; `limit` (20 by default, 1 to 100)
   and `offset` out of range are corrected, never refused (`pag.2.7`).
 - An item: `id`, `entity`, `recordId`, `event`, `revision`, `at`, `by`, `isSystem`, `isolation`,
-  `trashId`, `fields`, `values` (each `{ before?, after?, isProtected? }`), `correlationId` (the
+  `trashId`, `fields`, `values` (each `{ before?, after?, isProtected?, isRevealed? }`), `correlationId` (the
   correlation id of the request that wrote the record, from the event's `correlation-id` header,
   missing when it had none), so an entry is tied to the logs of that request.
 
+- Permissions (history-2, 2026-12-18): `HistoryController` is `@Authenticate()`,
+  `@LoadPermissions()` and `@HasPermission('this:read')` of `@leyyo/security`, so both routes need
+  `history:read` (`this:` is the project group `history`; `glo:read` too, by the default of the
+  provider). The application attaches the security provider of its IAM before the start (it
+  verifies the gateway's token and answers `loadPermissions`); `HistoryAppSetup` attaches none,
+  since the service cannot know the IAM, so without one the start fails
+  (`leyyo.security.provider.none`) instead of serving the history open. The tests attach
+  `TestSecurityProvider` of `@leyyo/security/testing`.
+- Protected values in clear (history-1, 2026-12-18): a caller that also holds
+  `history:read-protected` (`permissionCheck.has('this:read-protected', undefined, { fallback:
+false })` of `@leyyo/core`, closed without a security provider) gets each protected value opened
+  (`HistoryReveal`), marked `isRevealed`. The protector is the one entity-mono protects with: the
+  purpose `entity.history.<FQN>.<field>`, then one nested purpose per isolation value in the order
+  of the event (`branch=kadikoy`; a purpose longer than 256 characters as
+  `branch#sha256=<hex>`), and the value is the JSON text of the field's value. The key ring is
+  `dataProtection` of the process, found on `globalThis` (`Symbol.for('@leyyo/protect/protection')`)
+  like `@leyyo/entity` finds it: the service never imports `@leyyo/protect`, whose import would make
+  its key store a part of every start. The application that wants it imports the package and
+  attaches the key store the writers share (`ProtectEntity`, `@leyyo/protect-sql`, with their
+  `PROTECT_MASTER_KEYS`). A payload the ring cannot open (another purpose, an expired payload, a
+  key it lacks or a revoked one) stays as it came, logged at `debug`; the read goes on.
+
 ## 6. Later
 
-- Showing protected values to callers with a permission, through a key ring of `@leyyo/protect`.
-- The permissions of the routes (`@leyyo/security`), once the service runs behind the gateway.
-- The entities from the hub instead of `HISTORY_ENTITIES`.
+- How a deployment attaches its IAM's security provider and the writers' key store to this
+  service: today only code that starts the application before `lifecycle.start()` can (the tests
+  do); with history-44 (the store and the reader as packages) an application of the user's would.
+- One key ring per process: the services whose histories are kept must share one key store for
+  their values to open here.

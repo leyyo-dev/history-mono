@@ -17,7 +17,8 @@ import type { HistoryEntry, HistoryEvent, HistoryValue } from '@leyyo/history-ty
 
 /**
  * The value of an `@InHistory` field in an entry, before and after the write. A protected value is
- * the `@leyyo/protect` payload as it came (`isProtected`), never shown in clear.
+ * the `@leyyo/protect` payload as it came (`isProtected`); a caller with `history:read-protected`
+ * gets it in clear (`isRevealed`) when the key ring of the service opens it.
  */
 @Fqn('leyyo.history.HistoryValue')
 export class HistoryValueDto implements HistoryValue {
@@ -27,6 +28,8 @@ export class HistoryValueDto implements HistoryValue {
   after?: unknown;
   @Field('boolean | undefined')
   isProtected?: boolean;
+  @Field('boolean | undefined')
+  isRevealed?: boolean;
 }
 
 /** Who wrote an entry, as ids (`SysUser` of `@leyyo/entity-types`). */

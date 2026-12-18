@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/history-service",
-  "version": "0.1.23",
+  "version": "0.1.24",
   "description": "The history service: listens to the record events of entity-mono, keeps them append-only in SQL and serves them",
   "keywords": [
     "leyyo",
@@ -75,6 +75,7 @@
     "@leyyo/http": "^2.0.16",
     "@leyyo/scheduler": "^2.0.73",
     "@leyyo/scheduler-croner": "^2.0.24",
+    "@leyyo/security": "^2.0.46",
     "@leyyo/server": "^2.0.124",
     "@leyyo/server-node": "^2.0.1",
     "@leyyo/sql": "^2.0.19",
