@@ -567,9 +567,12 @@ describe('protected values', () => {
   ): Promise<{ id: string; payload: string }> => {
     const order = veloFactories.orders.make();
     // A payload of @leyyo/protect, made as entity-mono makes the value of a `@Pii` field in the
-    // history: the purposes `entity.history.{entity}.{field}`, then each isolation value.
+    // history: the purposes `entity`, `history`, the entity and the field, then each isolation value.
     const payload = dataProtection
-      .forPurpose(`entity.history.${ORDER}.email`)
+      .forPurpose('entity')
+      .forPurpose('history')
+      .forPurpose(ORDER)
+      .forPurpose('email')
       .forPurpose(`branch=${branch}`)
       .protect(JSON.stringify(email));
     await publish('record-created', {
@@ -596,7 +599,10 @@ describe('protected values', () => {
     testMatch.same(entry?.isolation, { branch: order.branch });
     // Kept byte for byte: the payload still opens with the key ring that made it.
     const protector = dataProtection
-      .forPurpose(`entity.history.${ORDER}.email`)
+      .forPurpose('entity')
+      .forPurpose('history')
+      .forPurpose(ORDER)
+      .forPurpose('email')
       .forPurpose(`branch=${order.branch}`);
     assert.equal(
       JSON.parse(protector.unprotect(String(entry?.values?.['email']?.after))),
@@ -626,7 +632,10 @@ describe('protected values', () => {
     const order = veloFactories.orders.make();
     // Protected for another branch than the record's: its purposes do not match the record's.
     const stray = dataProtection
-      .forPurpose(`entity.history.${ORDER}.email`)
+      .forPurpose('entity')
+      .forPurpose('history')
+      .forPurpose(ORDER)
+      .forPurpose('email')
       .forPurpose('branch=elsewhere')
       .protect(JSON.stringify('cem@velo.example'));
     await publish('record-updated', {
@@ -652,7 +661,10 @@ describe('protected values', () => {
     const order = veloFactories.orders.make();
     const hash = createHash('sha256').update(branch).digest('hex');
     const payload = dataProtection
-      .forPurpose(`entity.history.${ORDER}.email`)
+      .forPurpose('entity')
+      .forPurpose('history')
+      .forPurpose(ORDER)
+      .forPurpose('email')
       .forPurpose(`branch#sha256=${hash}`)
       .protect(JSON.stringify('ece@velo.example'));
     await publish('record-created', {
@@ -673,6 +685,42 @@ describe('protected values', () => {
     );
     testMatch.same(read.items[0]?.values, {
       email: { after: 'ece@velo.example', isProtected: true, isRevealed: true },
+    });
+  });
+
+  test('[history-t58] a value protected before the chain, with the one-text purpose, is still opened', async () => {
+    const order = veloFactories.orders.make();
+    // As entity-mono protected a history value until 2026-12-19 (entity-715).
+    const payload = dataProtection
+      .forPurpose(`entity.history.${ORDER}.email`)
+      .forPurpose(`branch=${order.branch}`)
+      .protect(JSON.stringify('nil@velo.example'));
+    // A payload of the chain of a record (`entity`, `record`, ...) is of neither: it stays.
+    const stray = dataProtection
+      .forPurpose('entity')
+      .forPurpose('record')
+      .forPurpose(ORDER)
+      .forPurpose('email')
+      .forPurpose(`branch=${order.branch}`)
+      .protect(JSON.stringify('ali@velo.example'));
+    await publish('record-created', {
+      entity: ORDER,
+      id: order.id,
+      revision: 1,
+      at: minute(13),
+      by: { client: CLIENT, user: DEFNE },
+      isolation: { branch: order.branch },
+      values: {
+        email: { after: payload, isProtected: true },
+        phone: { after: stray, isProtected: true },
+      },
+    });
+    const read = listOf(
+      await send('GET', `/histories/${ORDER}/${order.id}`, undefined, [READ, READ_PROTECTED]),
+    );
+    testMatch.same(read.items[0]?.values, {
+      email: { after: 'nil@velo.example', isProtected: true, isRevealed: true },
+      phone: { after: stray, isProtected: true },
     });
   });
 });

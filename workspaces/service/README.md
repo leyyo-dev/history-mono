@@ -68,8 +68,9 @@ in SQL and serves them through `HistoryApi` of `@leyyo/history-contracts`. A Ley
   (history-t47). A caller that also holds `history:read-protected` gets the protected values in
   clear, with `isRevealed` (`HistoryReveal`, history-t48), when the application set up
   `@leyyo/protect` with the key store of the services that wrote them: the purposes are
-  entity-mono's, `entity.history.<FQN>.<field>` and one per isolation value (a long value as its
-  SHA-256, history-t50). A payload the key ring cannot open stays as it came (history-t49).
+  entity-mono's, the chain `entity`, `history`, the FQN and the field, and one per isolation value
+  (a long value as its SHA-256, history-t50); a value kept before 2026-12-19 is read with the one
+  text `entity.history.<FQN>.<field>` it was protected with (history-t58). A payload the key ring cannot open stays as it came (history-t49).
 - `HistoryController` serves the history of a record in its isolation (the newest first: `at`,
   then `revision`; `isolation_key`, the sorted JSON of the isolation values, migration V006; a
   record id with entries in several isolations needs `isolation`, else a 400) and the filter, both by the `pag` rules; the filter's names and operators are checked against

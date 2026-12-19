@@ -42,8 +42,9 @@ entity-mono's job (the user, 2026-11-18).
   take turns. An FQN of `HISTORY_ENTITIES` whose topics a broker would refuse fails the start; one
   of the hub is logged and skipped, as is data of another shape. `HISTORY_ENTITIES` stays for the
   entities always followed and for a service without a hub transport (nothing comes then).
-  Who publishes the list is the central application's: entity-mono's `entity.declared` carries no
-  entity list today (follow-up).
+  Who publishes the list is the central application's: since entity-962 (2026-12-19) every
+  service names its entities in `entity.declared` (`entities`, the FQNs of its repositories,
+  sorted), which the central application makes the list of.
 - Delivery is at least once (the outbox relay, the broker's retries): an entry is unique by its
   event id and a second copy is dropped (`ON CONFLICT (event_id) DO NOTHING`). The outbox relay of
   `@leyyo/entity` 2.0.40 and later sends every event with its own id in the header `event-id`
@@ -119,9 +120,13 @@ entity-mono's job (the user, 2026-11-18).
   `history:read-protected` (`permissionCheck.has('this:read-protected', undefined, { fallback:
 false })` of `@leyyo/core`, closed without a security provider) gets each protected value opened
   (`HistoryReveal`), marked `isRevealed`. The protector is the one entity-mono protects with: the
-  purpose `entity.history.<FQN>.<field>`, then one nested purpose per isolation value in the order
-  of the event (`branch=kadikoy`; a purpose longer than 256 characters as
-  `branch#sha256=<hex>`), and the value is the JSON text of the field's value. The key ring is
+  nested purposes `entity`, `history`, the FQN and the field, then one more per isolation value in
+  the order of the event (`branch=kadikoy`; a purpose longer than 256 characters as
+  `branch#sha256=<hex>`), and the value is the JSON text of the field's value. Until 2026-12-19
+  the first four were the one text `entity.history.<FQN>.<field>` (entity-715): the entries kept
+  before stay as they are, so a payload that is not of the chain
+  (`ProtectedPayloadInvalidError`) is tried with that text (history-t58); another failure of the
+  chain (a revoked key, an end that passed) is the answer. The key ring is
   `dataProtection` of the process, found on `globalThis` (`Symbol.for('@leyyo/protect/protection')`)
   like `@leyyo/entity` finds it: the service never imports `@leyyo/protect`, whose import would make
   its key store a part of every start. The application that wants it imports the package and
