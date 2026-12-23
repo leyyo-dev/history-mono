@@ -153,6 +153,58 @@ describe('the history store in an application of its own', () => {
     }
   });
 
+  test('[history-t89] as an outbox handler the recorder keeps an event under the id the relay hands over: a record removed and created again keeps the events of both', async () => {
+    const app = await shop({ sql: 'main' });
+    try {
+      const recorder = new HistoryRecorder();
+      const store = app.get(HistoryStore);
+      const topic = entityNames.eventTopic(BIKE, 'record-created');
+      // The bike is created, removed and created again under its id: the second record starts at
+      // revision 1 again, so its `record-created` has the fields of the first one's.
+      const bike = veloFactories.bikes.make();
+      const [created] = eventsOf(bike.id);
+      const removed: EntityEventData = { ...created, revision: 2, at: minute(2) };
+      delete (removed as { values?: unknown }).values;
+      const again: EntityEventData = { ...created, at: minute(3) };
+      await recorder.handle(topic, created, { eventId: 'evt-first' });
+      // A second delivery of the same outbox row is dropped by its id.
+      await recorder.handle(topic, created, { eventId: 'evt-first' });
+      await recorder.handle(entityNames.eventTopic(BIKE, 'record-removed'), removed, {
+        eventId: 'evt-removed',
+      });
+      await recorder.handle(topic, again, { eventId: 'evt-second' });
+      const kept = await store.ofRecord(BIKE, bike.id, { limit: 20, offset: 0 });
+      testMatch.same(
+        kept.items.map((i) => [i.event, i.revision, i.at]),
+        [
+          ['record-created', 1, minute(3)],
+          ['record-removed', 2, minute(2)],
+          ['record-created', 1, minute(1)],
+        ],
+      );
+      const { rows } = await sqls.get().execute<{
+        event_id: string;
+      }>('SELECT event_id FROM histories WHERE record_id = ? ORDER BY at', [bike.id]);
+      testMatch.same(
+        rows.map((r) => r.event_id),
+        ['evt-first', 'evt-removed', 'evt-second'],
+      );
+      // Without the id (a relay of an older @leyyo/entity, a call by hand) the key of the fields
+      // stands in, and the event of the second record is taken for a copy of the first one's.
+      const other = veloFactories.bikes.make();
+      const [first] = eventsOf(other.id);
+      await recorder.handle(topic, first);
+      await recorder.handle(topic, { ...first, at: minute(3) });
+      const fallback = await store.ofRecord(BIKE, other.id, { limit: 20, offset: 0 });
+      testMatch.same(
+        fallback.items.map((i) => [i.event, i.at]),
+        [['record-created', minute(1)]],
+      );
+    } finally {
+      await app.stop();
+    }
+  });
+
   test('[history-t80] where the start makes no schema a missing table stops it, unless the migrations of the application own the table', async () => {
     const failure = await testTool.rejectionOf(shop({ sql: 'main' }, { SCHEMA_ON_START: 'false' }));
     assert.ok(failure instanceof DeveloperError);

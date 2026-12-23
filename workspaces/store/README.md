@@ -101,7 +101,7 @@ up to date with a migration of your own before the step runs.
 ```ts
 const recorder = new HistoryRecorder();
 
-// 1. As a handler of the entity outbox (above): the relay calls recorder.handle(topic, data).
+// 1. As a handler of the entity outbox (above): the relay calls recorder.handle(topic, data, { eventId }).
 // 2. A message of a broker consumer, with its headers:
 await recorder.take(message); // { topic, data, headers } of @leyyo/broker
 // 3. By hand:
@@ -112,10 +112,12 @@ await recorder.take({ topic: entityNames.eventTopic('velo.catalog.Bike', 'record
   of another topic of the outbox, or data of another shape, is skipped (history-t78).
 - An event is kept once (history-t77, history-t78): by its `event-id` header (`EVENT_ID_HEADER`
   of `@leyyo/entity`), and without one by the key of its fields (entity, record, revision, event,
-  isolation). The relay hands an in-process handler no event id today, so `handle` takes the key
-  (history-t78): a record
-  removed and created again under the same id, whose revisions repeat, keeps the first of two
-  events with the same key.
+  isolation). As an outbox handler the recorder takes the id the relay hands over
+  (`handle(topic, data, meta)`, `meta.eventId`, the id the broker path sends as the header), so a
+  record removed and created again under the same id, whose revisions repeat, keeps the events
+  of both (history-t89). A relay of an `@leyyo/entity` that hands no id over, or a call of
+  `handle(topic, data)` by hand, falls back to the key, where such a record keeps the first of
+  two events with the same key.
 - The correlation id is the `correlation-id` header, or for `handle` the one of the running
   context (the relay runs an event in a context of the request that wrote the record).
 - A rejection of the database reaches the caller, so the relay or the broker tries again.

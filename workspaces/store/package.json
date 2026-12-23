@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/history-store",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The history of records as a library: the append-only table histories on a connection of @leyyo/sql, and a recorder that keeps the record events of @leyyo/entity in the process, without the history service and without a broker",
   "keywords": [
     "leyyo",
@@ -59,7 +59,7 @@
   "peerDependencies": {
     "@leyyo/common-http": "^2.0.78",
     "@leyyo/core": "^2.0.257",
-    "@leyyo/entity": "^2.0.42",
+    "@leyyo/entity": "^2.0.126",
     "@leyyo/entity-types": "^2.0.16",
     "@leyyo/history-types": "^0.1.13",
     "@leyyo/sql": "^2.0.19"
@@ -67,7 +67,7 @@
   "devDependencies": {
     "@leyyo/common-http": "^2.0.78",
     "@leyyo/core": "^2.0.257",
-    "@leyyo/entity": "^2.0.42",
+    "@leyyo/entity": "^2.0.126",
     "@leyyo/entity-types": "^2.0.16",
     "@leyyo/history-types": "*",
     "@leyyo/sql": "^2.0.19",

@@ -191,6 +191,9 @@ makes its table with the schema step `history` (`leyyo run core.schema`); the re
 
 - No service and no broker: the events are kept in the database the records are in (history-t77,
   history-t78); on PostgreSQL as in the tests (history-t82).
+- Each event is kept under the id of its outbox row, as with a broker (2026-12-23, entity-1014):
+  a bike removed and bought back under its old id keeps the history of both lives, not only the
+  first `record-created` (history-t89).
 - The same table as the service's, so a product that grows into the service keeps its data
   (history-t79).
 - The routes are never open: an authenticated caller with `history:read`, and
@@ -209,4 +212,4 @@ required choice (`required`, `when-ready`, `off`), because a default would eithe
 nobody expected or answer payloads nobody noticed.
 
 **history-u88** history-t76 history-t77 history-t78 history-t79 history-t80 history-t81
-history-t82 history-t83 history-t84 history-t85 history-t86 history-t87
+history-t82 history-t83 history-t84 history-t85 history-t86 history-t87 history-t89

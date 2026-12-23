@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/history-reader",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The read side of the history of records as a library: the history of a record and the filtered list from the table of @leyyo/history-store, protected values opened for the callers allowed to see them, and the routes of HistoryApi on the application's own server, never open",
   "keywords": [
     "leyyo",
@@ -68,7 +68,7 @@
   "devDependencies": {
     "@leyyo/common-http": "^2.0.78",
     "@leyyo/core": "^2.0.257",
-    "@leyyo/entity": "^2.0.42",
+    "@leyyo/entity": "^2.0.126",
     "@leyyo/history-contracts": "*",
     "@leyyo/history-store": "*",
     "@leyyo/history-types": "*",

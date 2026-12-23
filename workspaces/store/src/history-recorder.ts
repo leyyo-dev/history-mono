@@ -38,7 +38,7 @@ export interface HistoryEventMessage {
  * - from a broker: the consumer hands each message to `take(message)` (the history service does);
  * - without a broker: the recorder is a handler of the entity outbox,
  *   `EntityOutbox.create().configure({ handlers: [new HistoryRecorder()] }).attach()` of
- *   `@leyyo/entity/outbox`, so the relay calls `handle(topic, data)` in the process;
+ *   `@leyyo/entity/outbox`, so the relay calls `handle(topic, data, meta)` in the process;
  * - by hand: `take({ topic, data })` from the application's own code.
  *
  * Only the five record topics are kept (`HistoryEventItems`); an event of another topic or of
@@ -72,17 +72,31 @@ export class HistoryRecorder implements OutboxHandler {
   /**
    * Keeps one event of the entity outbox, as its handler in the process. The correlation id is the
    * one of the running context (the relay sends an event in a context of the call that wrote it).
-   * The relay hands a handler no event id, so the entry is kept under the key of its fields
-   * (entity, record, revision, event, isolation): a copy is still dropped, and a record removed
-   * and created again under the same id keeps only the first of two events with the same key.
+   * @param topic The topic of the event.
+   * @param data What the event says.
+   * @param meta What the relay says about the event (`OutboxEventMeta` of `@leyyo/entity`, typed
+   * here by its shape, so the recorder also compiles with an `@leyyo/entity` whose handler has no
+   * third parameter).
+   * @param meta.eventId The id the entry is kept under, the `event-id` header of the broker path.
+   * Without it (a relay of an older `@leyyo/entity`, a call by hand) the entry is kept under the
+   * key of its fields (entity, record, revision, event, isolation): a copy is still dropped, and
+   * a record removed and created again under the same id keeps only the first of two events with
+   * the same key.
    */
-  async handle(topic: string, data: OutboxEvent['data']): Promise<void> {
+  async handle(
+    topic: string,
+    data: OutboxEvent['data'],
+    meta?: { readonly eventId?: string | undefined },
+  ): Promise<void> {
+    const headers: Record<string, string> = {};
     const correlationId = asl.correlationId;
-    await this.take({
-      topic,
-      data,
-      ...(correlationId === undefined ? {} : { headers: { [CORRELATION_HEADER]: correlationId } }),
-    });
+    if (correlationId !== undefined) {
+      headers[CORRELATION_HEADER] = correlationId;
+    }
+    if (meta?.eventId !== undefined) {
+      headers[EVENT_ID_HEADER] = meta.eventId;
+    }
+    await this.take({ topic, data, headers });
   }
 
   /** The record event of a topic, or `undefined` for another one. */

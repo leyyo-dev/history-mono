@@ -149,12 +149,19 @@ false })` of `@leyyo/core`, closed without a security provider) gets each protec
   a key ring and answers the payloads as they were kept.
 - One key ring per process: the services whose histories are kept must share one key store for
   their values to open here.
-- The relay of the entity outbox hands an in-process handler no event id (`OutboxHandler.handle
-(topic, data)` of `@leyyo/entity`); only the broker path carries it as the `event-id` header. The
-  recorder then keeps the event under the key of its fields, as for a producer before
-  `@leyyo/entity` 2.0.40 (section 4): a record removed and created again under the same id whose
-  revisions repeat keeps only the first of two such events. It closes when the relay hands the id
-  over (leyyo/entity-mono).
+- **The event id in the process** (entity-1014, 2026-12-23; decided by Claude). The relay of the
+  entity outbox handed an in-process handler `handle(topic, data)` only, so the recorder kept the
+  event under the key of its fields, as for a producer before `@leyyo/entity` 2.0.40 (section 4),
+  and a record removed and created again under the same id, whose revisions repeat, kept only the
+  first of two such events. The relay now hands the id of the outbox row over as the third
+  argument (`meta.eventId`, `OutboxEventMeta` of `@leyyo/entity`), the same id the broker path
+  sends as the `event-id` header, and `HistoryRecorder.handle(topic, data, meta?)` keeps the entry
+  under it (history-t89). The parameter is typed by its shape (`{ eventId? }`), not by the type
+  of `@leyyo/entity`, so the recorder compiles with an `@leyyo/entity` before and after the
+  change; with a relay before it (or a call by hand without `meta`) the key of the fields stands
+  in as before, which history-t89 shows too. What is left: the range of `@leyyo/entity`
+  (`^2.0.42`) still admits a relay without the id; it is raised to the first published version
+  with `OutboxEventMeta`, and the shape is replaced by that type then.
 
 ## 7. The store and the reader as packages (history-44; decided by proposal, 2026-12-23)
 
@@ -189,7 +196,7 @@ second implementation.
     `hasTable` reports as missing by its newest column (`isolation_key`).
   - `HistoryRecorder` is the one path of an event, however it arrives: `take({ topic, data,
 headers })` for a message (the service's consumer hands every broker message to it), and
-    `handle(topic, data)`, the `OutboxHandler` of `@leyyo/entity`, so an application without a
+    `handle(topic, data, meta)`, the `OutboxHandler` of `@leyyo/entity`, so an application without a
     broker lists it in `EntityOutbox.create().configure({ handlers: [new HistoryRecorder()] })`
     and the relay calls it in the process. It keeps only the five record topics and skips data of
     another shape; a rejection reaches the relay, which tries again. A plain class made with
