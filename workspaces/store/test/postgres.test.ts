@@ -8,6 +8,7 @@ import { sqls } from '@leyyo/sql';
 import { SqlPostgres, type SqlPostgresOptions } from '@leyyo/sql-postgres';
 import { testKit } from '@leyyo/test';
 import { veloFactories, veloFqns, veloPeople } from '@leyyo/test-velo';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs when the keys of a PostgreSQL server are set (`SQL_POSTGRES_HOST`, ...; CONTRIBUTING): the
 // schema step and every statement of the store on the database of production.
@@ -28,6 +29,11 @@ const LARS = veloPeople.find((p) => p.id === 'lars-ostergaard')?.id ?? '';
 const minute = (n: number): string => new Date(Date.UTC(2026, 10, 23, 9, n)).toISOString();
 
 describe.skipIf(env['host'] === undefined)('PostgreSQL', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/history-store',
+    target: 'PostgreSQL 16 (postgres:16-alpine)',
+    kind: 'container',
+  });
   test('[history-t82] the store makes its table in PostgreSQL and keeps, reads and purges entries there', async () => {
     const app = await testKit.app({
       config: { DEPLOY_ENV: 'test' },

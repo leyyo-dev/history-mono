@@ -62,6 +62,11 @@ package's `src/namespace.ts` (`FQN.of('X')`): `leyyo.history` in `contracts`,
   SQL_POSTGRES_HOST=127.0.0.1 SQL_POSTGRES_PORT=35432 SQL_POSTGRES_DATABASE=leyyo_test \
     SQL_POSTGRES_USER=leyyo SQL_POSTGRES_PASSWORD='Foobar123!!' npm test
   ```
+- A suite gated on a real server says what it runs against, first in its `describe`:
+  `vitestKit.useRealRun({ package, target, kind })` of `@leyyo/test/vitest`. A full run with the
+  server keys set and `LEYYO_REAL_RUNS=1` (`LEYYO_REAL_RUNS=1 npm test`) records it in
+  `docs/real-runs.json`; never with a filter (`-t`, one file), which would be recorded as the run
+  of the package.
 - Test runs are quiet: test workers write nothing to stdout (`vitest.setup.ts`).
 
 ## Before committing

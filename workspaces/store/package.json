@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/history-store",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "The history of records as a library: the append-only table histories on a connection of @leyyo/sql, and a recorder that keeps the record events of @leyyo/entity in the process, without the history service and without a broker",
   "keywords": [
     "leyyo",

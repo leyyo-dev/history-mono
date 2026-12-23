@@ -37,6 +37,11 @@ const LARS = veloPeople.find((p) => p.id === 'lars-ostergaard')?.id ?? '';
 const minute = (n: number): string => new Date(Date.UTC(2026, 10, 20, 9, n)).toISOString();
 
 describe.skipIf(env['host'] === undefined)('PostgreSQL', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/history-service',
+    target: 'PostgreSQL 16 (postgres:16-alpine)',
+    kind: 'container',
+  });
   const app = vitestKit.useTestApp({
     config: { DEPLOY_ENV: 'test', HISTORY_ENTITIES: BIKE, SQL_MIGRATE_ON_START: 'true' },
     http: { contextPath: 'history-service' },
