@@ -122,11 +122,9 @@ false })` of `@leyyo/core`, closed without a security provider) gets each protec
   (`HistoryReveal`), marked `isRevealed`. The protector is the one entity-mono protects with: the
   nested purposes `entity`, `history`, the FQN and the field, then one more per isolation value in
   the order of the event (`branch=kadikoy`; a purpose longer than 256 characters as
-  `branch#sha256=<hex>`), and the value is the JSON text of the field's value. Until 2026-12-19
-  the first four were the one text `entity.history.<FQN>.<field>` (entity-715): the entries kept
-  before stay as they are, so a payload that is not of the chain
-  (`ProtectedPayloadInvalidError`) is tried with that text (history-t58); another failure of the
-  chain (a revoked key, an end that passed) is the answer. The key ring is
+  `branch#sha256=<hex>`), and the value is the JSON text of the field's value. A payload
+  that is not of the chain (`ProtectedPayloadInvalidError`), like any the key ring cannot open (a
+  revoked key, an end that passed), stays as it came (history-t49, history-t59). The key ring is
   `dataProtection` of the process, found on `globalThis` (`Symbol.for('@leyyo/protect/protection')`)
   like `@leyyo/entity` finds it: the service never imports `@leyyo/protect`, whose import would make
   its key store a part of every start. The application that wants it imports the package and

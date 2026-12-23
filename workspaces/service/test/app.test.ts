@@ -688,14 +688,14 @@ describe('protected values', () => {
     });
   });
 
-  test('[history-t58] a value protected before the chain, with the one-text purpose, is still opened', async () => {
+  test('[history-t59] only a payload of the chain is opened: one of a single dotted purpose, or of a record, stays as it came', async () => {
     const order = veloFactories.orders.make();
-    // As entity-mono protected a history value until 2026-12-19 (entity-715).
+    // One purpose of the dotted text, not the chain of its parts.
     const payload = dataProtection
       .forPurpose(`entity.history.${ORDER}.email`)
       .forPurpose(`branch=${order.branch}`)
       .protect(JSON.stringify('nil@velo.example'));
-    // A payload of the chain of a record (`entity`, `record`, ...) is of neither: it stays.
+    // A payload of the chain of a record (`entity`, `record`, ...).
     const stray = dataProtection
       .forPurpose('entity')
       .forPurpose('record')
@@ -719,7 +719,7 @@ describe('protected values', () => {
       await send('GET', `/histories/${ORDER}/${order.id}`, undefined, [READ, READ_PROTECTED]),
     );
     testMatch.same(read.items[0]?.values, {
-      email: { after: 'nil@velo.example', isProtected: true, isRevealed: true },
+      email: { after: payload, isProtected: true },
       phone: { after: stray, isProtected: true },
     });
   });

@@ -143,3 +143,20 @@ Subscribing again in the same group keeps the offsets of the topics already foll
 is read twice and nothing is lost between the two subscriptions.
 
 **history-u57**
+
+## One way to open a history value (2026-12-23)
+
+**Situation.** A history value is protected with a chain of purposes (`entity`, `history`, the
+FQN, the field, the isolation values). A second, older way to open a value would keep a purpose
+alive that a record payload of an entity named `history.<FQN>` once shared.
+
+**What Leyyo offers.** `HistoryReveal` opens a protected value with the chain only. Every other
+payload stays as it came, marked `isProtected`, and the read goes on.
+
+**What it brings.**
+
+- A payload moved in from a record, or made with one dotted purpose, is never shown in clear
+  (history-t59).
+- One rule for the writer (leyyo/entity-mono) and the reader.
+
+**history-u62** history-t59

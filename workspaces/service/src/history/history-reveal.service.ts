@@ -51,9 +51,7 @@ interface PayloadProtection extends PayloadOpener {
  * store of the services that wrote them; the purposes are the ones leyyo/entity-mono protects them
  * with: the nested purposes `entity`, `history`, the entity's FQN and the field, then one more per
  * isolation value in the order of the event (`branch=kadikoy`; a value too long for a purpose as
- * its SHA-256, `branch#sha256=<hex>`). A value written before 2026-12-19 has the one text
- * `entity.history.<entity FQN>.<field>` in place of the first four (entity-715): a payload that is
- * not of the chain is tried with it. Without the permission, without a key ring, or for a payload the ring
+ * its SHA-256, `branch#sha256=<hex>`). Without the permission, without a key ring, or for a payload the ring
  * cannot open (another key ring, a revoked key), the value stays the payload as it came.
  */
 @Injectable()
@@ -105,11 +103,11 @@ export class HistoryReveal {
     field: string,
     value: HistoryValue,
   ): HistoryValue {
-    const openers = this._openers(protection, entry, field);
+    const opener = this._opener(protection, entry, field);
     try {
       return {
-        ...('before' in value ? { before: this._open(openers, value.before) } : {}),
-        ...('after' in value ? { after: this._open(openers, value.after) } : {}),
+        ...('before' in value ? { before: this._open(opener, value.before) } : {}),
+        ...('after' in value ? { after: this._open(opener, value.after) } : {}),
         isProtected: true,
         isRevealed: true,
       };
@@ -128,49 +126,33 @@ export class HistoryReveal {
   }
 
   /**
-   * The value a side's payload holds, opened with the first of the openers it is a payload of; a
-   * side without a value stays as it is, and one that is no text is no payload
-   * (`ProtectedPayloadInvalidError` of the protector, so it stays as it came).
+   * The value a side's payload holds; a side without a value stays as it is, and one that is no
+   * text is no payload (`ProtectedPayloadInvalidError` of the protector, so it stays as it came).
    */
-  private _open(openers: readonly PayloadOpener[], side: unknown): unknown {
+  private _open(opener: PayloadOpener, side: unknown): unknown {
     if (side === undefined || side === null) {
       return side;
     }
-    const payload = typeof side === 'string' ? side : '';
-    let failure: unknown;
-    for (const opener of openers) {
-      try {
-        return JSON.parse(opener.unprotect(payload)) as unknown;
-      } catch (e) {
-        // Not of this opener's purposes: the older ones are tried. Anything else is the answer
-        // (a revoked key, an end that passed), as the payload was of these purposes.
-        if (!(e instanceof Error) || e.name !== PAYLOAD_INVALID) {
-          throw e;
-        }
-        failure ??= e;
-      }
-    }
-    throw failure;
+    return JSON.parse(opener.unprotect(typeof side === 'string' ? side : '')) as unknown;
   }
 
   /**
-   * The protectors of a field of an entry, the one of today first: the chain `entity`, `history`,
-   * FQN, field, and the one text of the values written before 2026-12-19; each with the isolation
-   * values of the entry.
+   * The protector of a field of an entry: the chain `entity`, `history`, FQN, field, with the
+   * isolation values of the entry.
    */
-  private _openers(
+  private _opener(
     protection: PayloadProtection,
     entry: HistoryEntry,
     field: string,
-  ): PayloadOpener[] {
-    return [
+  ): PayloadOpener {
+    return this._isolated(
       protection
         .forPurpose('entity')
         .forPurpose('history')
         .forPurpose(entry.entity)
         .forPurpose(field),
-      protection.forPurpose(`entity.history.${entry.entity}.${field}`),
-    ].map((base) => this._isolated(base, entry));
+      entry,
+    );
   }
 
   /** A protector narrowed by the isolation values of an entry, one purpose each. */
