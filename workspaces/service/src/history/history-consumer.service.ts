@@ -1,21 +1,20 @@
-import { config, Inject, Injectable, logger, OnBootstrap, OnShutdown, tasks } from '@leyyo/core';
+import { config, Injectable, logger, OnBootstrap, OnShutdown, tasks } from '@leyyo/core';
 import { BrokerHost, brokers, type BrokerMessage, type Subscription } from '@leyyo/broker';
-import { entityEventCheck, entityNames, EVENT_ID_HEADER } from '@leyyo/entity';
-import { HistoryEventItems, type HistoryEvent } from '@leyyo/history-types';
+import { entityNames } from '@leyyo/entity';
+import { HistoryRecorder } from '@leyyo/history-store';
+import { HistoryEventItems } from '@leyyo/history-types';
 import { SqlMigrateHost } from '@leyyo/sql-migrate';
 import { HistoryConfig } from '../config/history.config.ts';
 import { FQN } from '../namespace.ts';
 import { historyHubEntities } from './history-hub-entities.ts';
-import { HistoryStore } from './history-store.service.ts';
 
 const log = logger.named(FQN.of('HistoryConsumer'));
 
-/** The header the broker writes the correlation id of a message into. */
-const CORRELATION_HEADER = 'correlation-id';
-
 /**
  * Listens to the record events of the entities of `HISTORY_ENTITIES` and of those the hub names
- * (`historyHubEntities`, history-4) and keeps each in the store: at bootstrap, once the brokers are
+ * (`historyHubEntities`, history-4) and hands each to the recorder of `@leyyo/history-store`
+ * (`HistoryRecorder`, the same one an application without a broker calls in its process), which
+ * keeps it in the store: at bootstrap, once the brokers are
  * open and the migrations ran, it subscribes to the five record topics of every entity
  * (`{entity}.record-created`, ...) as one consumer of the purpose `history`, from the oldest
  * message for a new group (`HISTORY_FROM_BEGINNING`). When the hub names another entity, the
@@ -26,8 +25,7 @@ const CORRELATION_HEADER = 'correlation-id';
  */
 @Injectable()
 export class HistoryConsumer {
-  @Inject(HistoryStore)
-  private accessor _store!: HistoryStore;
+  private readonly _recorder = new HistoryRecorder();
   private _subscription: Subscription | undefined;
   /** The topics subscribed now, sorted and joined; `''` for none. */
   private _topicsKey = '';
@@ -145,27 +143,8 @@ export class HistoryConsumer {
     return topics;
   }
 
-  /** Keeps one event; an event of another topic or another shape is skipped. */
+  /** Keeps one event; the recorder skips an event of another topic or another shape. */
   private async _keep(message: BrokerMessage): Promise<void> {
-    const event = this._eventOf(message.topic);
-    if (event === undefined || !entityEventCheck.isRecord(message.topic, message.data)) {
-      return;
-    }
-    const isNew = await this._store.add(event, message.data, {
-      correlationId: message.headers[CORRELATION_HEADER],
-      eventId: message.headers[EVENT_ID_HEADER],
-    });
-    if (!isNew) {
-      log.debug('a second copy of an event is dropped', {
-        topic: message.topic,
-        revision: message.data.revision,
-      });
-    }
-  }
-
-  /** The record event of a topic, or `undefined` for another one. */
-  private _eventOf(topic: string): HistoryEvent | undefined {
-    const event = entityNames.eventOf(topic);
-    return HistoryEventItems.find((e) => e === event);
+    await this._recorder.take(message);
   }
 }

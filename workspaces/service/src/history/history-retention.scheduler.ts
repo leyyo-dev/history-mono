@@ -1,7 +1,7 @@
 import { config, Inject } from '@leyyo/core';
 import { BaseScheduler, Scheduler, type SchedulerContext } from '@leyyo/scheduler';
+import { HistoryStore } from '@leyyo/history-store';
 import { HistoryConfig } from '../config/history.config.ts';
-import { HistoryStore } from './history-store.service.ts';
 
 const DAY_MS = 86_400_000;
 

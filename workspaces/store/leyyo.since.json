@@ -1,0 +1,5 @@
+{
+  "leyyo.history.store.HistoryTableSource": "2.0.0",
+  "leyyo.history.store.HistoryTableSource#migrations": "2.0.0",
+  "leyyo.history.store.HistoryTableSource#schema-step": "2.0.0"
+}

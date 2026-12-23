@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto';
 import { Injectable, logger, permissionCheck } from '@leyyo/core';
 import type { HistoryEntry, HistoryValue } from '@leyyo/history-types';
-import { FQN } from '../namespace.ts';
+import { historyReaderAttachment } from './history-reader-attachment.ts';
+import { FQN } from './namespace.ts';
 
 const log = logger.named(FQN.of('HistoryReveal'));
 
 /**
  * The key under which `@leyyo/protect` keeps its `dataProtection` on `globalThis`
- * (`DATA_PROTECTION_KEY`). The service never imports the package: importing it makes its key ring
- * a part of the start, and a deployment without the key store of the writers keeps the payloads.
+ * (`DATA_PROTECTION_KEY`). The reader never imports the package: importing it makes its key ring
+ * a part of the start, and an application that keeps the payloads (`reveal: 'off'`) needs none.
  */
 const DATA_PROTECTION_KEY = '@leyyo/protect/protection';
 
@@ -29,16 +30,23 @@ const UNREADABLE = new Set([
   'ProtectionKeyRevokedError',
 ]);
 
-/** The permission that shows protected values in clear: `history:read-protected`. */
-export const READ_PROTECTED_PERMISSION = 'this:read-protected';
+/**
+ * The resource the permissions of the history are asked on: `history:read`,
+ * `history:read-protected`. The same name in every application; in the history service, whose
+ * project group is `history`, it is what `this:` stood for.
+ */
+export const HISTORY_RESOURCE = 'history';
 
-/** What the service uses of a protector of `@leyyo/protect`. */
+/** The action that shows protected values in clear: `history:read-protected`. */
+export const HISTORY_READ_PROTECTED_ACTION = 'read-protected';
+
+/** What the reader uses of a protector of `@leyyo/protect`. */
 interface PayloadOpener {
   forPurpose(purpose: string): PayloadOpener;
   unprotect(payload: string): string;
 }
 
-/** What the service uses of `dataProtection` of `@leyyo/protect`. */
+/** What the reader uses of `dataProtection` of `@leyyo/protect`. */
 interface PayloadProtection extends PayloadOpener {
   readonly isConfigured: boolean;
   readonly isReady: boolean;
@@ -46,7 +54,8 @@ interface PayloadProtection extends PayloadOpener {
 
 /**
  * Shows the protected values of entries (`@Pii`, `@Encrypted` fields of `@InHistory`) in clear to
- * a caller with `history:read-protected` (history-1). The values are opened with the key ring of
+ * a caller with `history:read-protected` (history-1), unless the reader was set up with
+ * `reveal: 'off'`. The values are opened with the key ring of
  * the process, `dataProtection` of `@leyyo/protect`, which the application sets up with the key
  * store of the services that wrote them; the purposes are the ones leyyo/entity-mono protects them
  * with: the nested purposes `entity`, `history`, the entity's FQN and the field, then one more per
@@ -61,17 +70,30 @@ export class HistoryReveal {
    * otherwise.
    */
   reveal(entries: readonly HistoryEntry[]): HistoryEntry[] {
-    if (!entries.some((e) => this._hasProtected(e))) {
+    if (
+      historyReaderAttachment.options?.reveal === 'off' ||
+      !entries.some((e) => this._hasProtected(e))
+    ) {
       return [...entries];
     }
     const protection = this._protection();
     if (
       protection === undefined ||
-      !permissionCheck.has(READ_PROTECTED_PERMISSION, undefined, { fallback: false })
+      !permissionCheck.has(HISTORY_READ_PROTECTED_ACTION, HISTORY_RESOURCE, { fallback: false })
     ) {
       return [...entries];
     }
     return entries.map((e) => (this._hasProtected(e) ? this._entry(protection, e) : e));
+  }
+
+  /**
+   * Whether the process has a key ring: `@leyyo/protect` is loaded and a key store is attached
+   * (`dataProtection.isConfigured`); the ring itself is loaded with the application.
+   */
+  get hasKeyRing(): boolean {
+    const found = (globalThis as Record<symbol, unknown>)[Symbol.for(DATA_PROTECTION_KEY)] as
+      PayloadProtection | undefined;
+    return found?.isConfigured === true;
   }
 
   /** Whether an entry has a protected value. */

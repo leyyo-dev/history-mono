@@ -13,11 +13,19 @@ A Leyyo monorepo (the leyyo `mon` rules). Its packages live in `workspaces/<fold
   (`src/literals.ts`, the leyyo rule `lit.1.4`); their texts ship in its own `src/assets/i18n`.
 - `workspaces/contracts` (`@leyyo/history-contracts`, `x-be-component`): the HTTP contract
   `HistoryApi` with its DTOs and its remote `HistoryRemote`; it depends only on `types` (`mon.3.2`).
+- `workspaces/store` (`@leyyo/history-store`, `x-be-component`, experimental): the table
+  `histories`, its statements (`HistorySql`), the store, the schema step and the recorder; it
+  depends only on `types`.
+- `workspaces/reader` (`@leyyo/history-reader`, `x-be-component`, experimental): the reads, the
+  reveal of protected values and the routes of `HistoryApi`; it depends on `types`, `contracts`
+  and `store`.
 - `workspaces/service` (`@leyyo/history-service`, `x-bare-app`, private): the application on
-  `@leyyo/server`; it depends on `types` and `contracts` (`mon.3.5`).
+  `@leyyo/server` over `store` and `reader`; it depends on all four.
 
-There is no base package: the workspaces share no runtime code yet. Code two of them need goes
-into a `workspaces/base` made then (`mon.3.11`), never copied.
+There is no base package: `store` holds the code the reader and the service share. The table is
+made twice on purpose (design section 7): by the migrations of the service and by
+`HistorySql.create()` of the store. A change of the table changes both, and
+`workspaces/service/test/schema.test.ts` (history-t79) fails when they differ.
 
 ## Dependencies
 
@@ -35,7 +43,8 @@ into a `workspaces/base` made then (`mon.3.11`), never copied.
 English, JSDoc on every export, `.ts` extensions in relative imports, `import type`, full
 strictness, no `any`, standard TC39 decorators, `@leyyo/core` imported first. FQNs come from each
 package's `src/namespace.ts` (`FQN.of('X')`): `leyyo.history` in `contracts`,
-`leyyo.history.service` in `service`.
+`leyyo.history.store` in `store`, `leyyo.history.reader` in `reader`, `leyyo.history.service` in
+`service`.
 
 ## Tests
 
@@ -43,10 +52,12 @@ package's `src/namespace.ts` (`FQN.of('X')`): `leyyo.history` in `contracts`,
   (`[history-t12] ...`, numbers from `commands/next-id.cjs` of leyyo/common-mono); the data comes from Velo, the made-up bicycle shop of `@leyyo/test-velo`
   ([Velo is made up](https://github.com/leyyo-dev/test-mono/blob/main/docs/velo.md)).
 - The service is tested with the test kit (`@leyyo/test`): SQLite in memory and the memory
-  broker, no port and no network.
-- `workspaces/service/test/postgres.test.ts` runs the migrations and every statement of the store
-  on PostgreSQL when its keys are set (`ly-postgres` of the leyyo catalog), in a schema of its own
-  that it drops at the end; without them it is skipped:
+  broker, no port and no network. The store and the reader are tested as an application of the
+  developer's own would use them: no service and no broker.
+- `workspaces/service/test/postgres.test.ts` (the migrations) and
+  `workspaces/store/test/postgres.test.ts` (the schema step) run every statement of the store
+  on PostgreSQL when its keys are set (`ly-postgres` of the leyyo catalog), each in a schema of its own
+  that it drops at the end; without them they are skipped:
   ```bash
   SQL_POSTGRES_HOST=127.0.0.1 SQL_POSTGRES_PORT=35432 SQL_POSTGRES_DATABASE=leyyo_test \
     SQL_POSTGRES_USER=leyyo SQL_POSTGRES_PASSWORD='Foobar123!!' npm test

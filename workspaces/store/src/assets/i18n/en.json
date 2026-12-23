@@ -1,0 +1,6 @@
+{
+  "leyyo.history.store.HistoryTableSource": {
+    "schema-step": "The schema step of the store",
+    "migrations": "The migrations of the application"
+  }
+}

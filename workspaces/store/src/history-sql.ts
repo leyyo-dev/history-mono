@@ -1,11 +1,11 @@
 import { BadRequestError, DeveloperError } from '@leyyo/core';
-import type {
-  HttpFilterCondition,
-  HttpFilterGroup,
-  HttpFilterOrder,
-  HttpFilterRequest,
-} from '@leyyo/common-http';
 import { HistoryEventItems } from '@leyyo/history-types';
+import type {
+  HistoryCondition,
+  HistoryConditionGroup,
+  HistoryFilterInput,
+  HistoryOrder,
+} from './history-query.ts';
 
 /** A statement and its parameters, in the form of the database it is built for. */
 export interface HistoryStatement {
@@ -129,6 +129,12 @@ const HISTORY_COLUMNS =
   'id, entity, record_id, event, revision, at, by_client, by_user, by_actor, by_kind, ' +
   'by_source, is_system, isolation, trash_id, fields, "values", correlation_id';
 
+/** The table of the history; the migrations of the history service make the same one. */
+export const HISTORY_TABLE = 'histories';
+
+/** The last column added to the table: one that has it is up to date. */
+const NEWEST_COLUMN = 'isolation_key';
+
 /** The newest first; the id last, so two entries of the same time keep their place in pages. */
 const DEFAULT_ORDER = 'ORDER BY at DESC, revision DESC, id';
 
@@ -156,22 +162,62 @@ export class HistorySql {
 
   /**
    * The statements for a connection of `tech`.
-   * @throws {DeveloperError} `leyyo.history.service.unsupported-database` for a database other than
+   * @throws {DeveloperError} `leyyo.history.store.unsupported-database` for a database other than
    * PostgreSQL or SQLite.
    */
   constructor(tech: string) {
     if (tech !== 'postgres' && tech !== 'sqlite') {
       throw new DeveloperError(
-        'leyyo.history.service.unsupported-database',
+        'leyyo.history.store.unsupported-database',
         `The history store runs on PostgreSQL or SQLite, not on ${tech}`,
         {
           tech,
-          hint: 'The table comes from the migrations of src/assets/migrations/{postgres,sqlite}/main.',
-          fix: 'Attach the connection main with SqlPostgres (or SqlSqlite in tests).',
+          hint: 'The statements and the table of the history are written for PostgreSQL and SQLite.',
+          fix: 'Name a connection of SqlPostgres (or of SqlSqlite in tests) in HistoryStore.create().configure({ sql }).',
         },
       );
     }
     this._isPostgres = tech === 'postgres';
+  }
+
+  /**
+   * The statements that make the table and its indexes where they are missing, and leave what
+   * exists: the table the migrations V001 to V006 of the history service end with (the same
+   * columns in the same order, the same indexes), so data kept by either is read by both. Times
+   * are `TIMESTAMPTZ` on PostgreSQL and ISO 8601 texts on SQLite, booleans `BOOLEAN` and 0 or 1.
+   * @see ISO 8601
+   */
+  create(): readonly string[] {
+    const [id, time, bool] = this._isPostgres
+      ? ['UUID', 'TIMESTAMPTZ', 'BOOLEAN']
+      : ['TEXT', 'TEXT', 'INTEGER'];
+    return [
+      `CREATE TABLE IF NOT EXISTS ${HISTORY_TABLE} (` +
+        `id ${id} PRIMARY KEY, entity TEXT NOT NULL, record_id TEXT NOT NULL, event TEXT NOT NULL, ` +
+        `revision INTEGER NOT NULL, at ${time} NOT NULL, recorded_at ${time} NOT NULL, ` +
+        `by_client TEXT, by_user TEXT, by_actor TEXT, is_system ${bool} NOT NULL, isolation TEXT, ` +
+        'trash_id TEXT, fields TEXT, "values" TEXT, correlation_id TEXT, by_kind TEXT, ' +
+        `by_source TEXT, event_id TEXT, ${NEWEST_COLUMN} TEXT NOT NULL DEFAULT '')`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS uq_histories_event_id ON ${HISTORY_TABLE} (event_id)`,
+      `CREATE INDEX IF NOT EXISTS ix_histories_at ON ${HISTORY_TABLE} (at)`,
+      `CREATE INDEX IF NOT EXISTS ix_histories_correlation ON ${HISTORY_TABLE} (correlation_id)`,
+      `CREATE INDEX IF NOT EXISTS ix_histories_record_at ON ${HISTORY_TABLE} ` +
+        `(entity, record_id, ${NEWEST_COLUMN}, at)`,
+    ];
+  }
+
+  /**
+   * Asks the catalog of the database whether the table exists with its newest column
+   * (`isolation_key`); a row means it does. A table made before that column counts as missing.
+   */
+  exists(): HistoryStatement {
+    return {
+      sql: this._isPostgres
+        ? 'SELECT 1 AS found FROM information_schema.columns WHERE table_schema = current_schema() ' +
+          `AND table_name = '${HISTORY_TABLE}' AND column_name = '${NEWEST_COLUMN}'`
+        : `SELECT 1 AS found FROM pragma_table_info('${HISTORY_TABLE}') WHERE name = '${NEWEST_COLUMN}'`,
+      params: [],
+    };
   }
 
   /** A boolean as the database keeps it: `true` / `false` on PostgreSQL, `1` / `0` on SQLite. */
@@ -258,7 +304,7 @@ export class HistorySql {
    * sort (the newest first without one).
    * @throws {BadRequestError} for a field, an operator, values or a direction the list does not take.
    */
-  ofFilter(input: HttpFilterRequest): HistoryQueryParts {
+  ofFilter(input: HistoryFilterInput): HistoryQueryParts {
     const params = new ParamList(this._isPostgres);
     const conditions = (input.where ?? []).map((c, index) =>
       'or' in c
@@ -303,7 +349,7 @@ export class HistorySql {
   }
 
   /** A group of conditions joined with OR, two at least. */
-  private _group(group: HttpFilterGroup, index: number, params: ParamList): string {
+  private _group(group: HistoryConditionGroup, index: number, params: ParamList): string {
     const at = `where.${String(index)}.or`;
     if (group.or.length < 2) {
       throw new BadRequestError(`${at} holds two conditions at least`, {
@@ -316,7 +362,7 @@ export class HistorySql {
   }
 
   /** One condition, checked against the allow list. */
-  private _condition(c: HttpFilterCondition, at: string, params: ParamList): string {
+  private _condition(c: HistoryCondition, at: string, params: ParamList): string {
     const field = Object.hasOwn(FIELDS, c.name) ? FIELDS[c.name] : undefined;
     if (field === undefined) {
       throw new BadRequestError(
@@ -445,7 +491,7 @@ export class HistorySql {
   }
 
   /** One sort key, checked against the allow list. */
-  private _order(o: HttpFilterOrder, index: number): string {
+  private _order(o: HistoryOrder, index: number): string {
     const at = `orderBy.${String(index)}`;
     const column = Object.hasOwn(SORTS, o.name) ? SORTS[o.name] : undefined;
     if (column === undefined) {

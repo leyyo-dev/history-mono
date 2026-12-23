@@ -18,7 +18,11 @@ entity-mono's job (the user, 2026-11-18).
 | ---------------------- | -------------------------- | ---------------- | ---------------------------------------------------------------- |
 | `workspaces/types`     | `@leyyo/history-types`     | `x-js-component` | the DTOs and literals of the API, shared with front ends         |
 | `workspaces/contracts` | `@leyyo/history-contracts` | `x-be-component` | the contract `HistoryApi` and its remote, for services that read |
-| `workspaces/service`   | `@leyyo/history-service`   | `x-bare-app`     | the application: the consumer, the store and the routes          |
+| `workspaces/store`     | `@leyyo/history-store`     | `x-be-component` | the table, its statements and the recorder, as a library         |
+| `workspaces/reader`    | `@leyyo/history-reader`    | `x-be-component` | the reads, the reveal and the routes, as a library               |
+| `workspaces/service`   | `@leyyo/history-service`   | `x-bare-app`     | the application over both: the consumer, the purge, the hosts    |
+
+`store` and `reader` are experimental (0.1.x); section 7 says how the code is split.
 
 ## 3. The events
 
@@ -108,7 +112,8 @@ entity-mono's job (the user, 2026-11-18).
   correlation id of the request that wrote the record, from the event's `correlation-id` header,
   missing when it had none), so an entry is tied to the logs of that request.
 
-- Permissions (history-2, 2026-12-18): `HistoryController` is `@Authenticate()`,
+- Permissions (history-2, 2026-12-18; since history-44 the controller is the one of
+  `@leyyo/history-reader`, on the resource `history`, section 7): `HistoryController` is `@Authenticate()`,
   `@LoadPermissions()` and `@HasPermission('this:read')` of `@leyyo/security`, so both routes need
   `history:read` (`this:` is the project group `history`; `glo:read` too, by the default of the
   provider). The application attaches the security provider of its IAM before the start (it
@@ -134,8 +139,95 @@ false })` of `@leyyo/core`, closed without a security provider) gets each protec
 
 ## 6. Later
 
-- How a deployment attaches its IAM's security provider and the writers' key store to this
-  service: today only code that starts the application before `lifecycle.start()` can (the tests
-  do); with history-44 (the store and the reader as packages) an application of the user's would.
+- How a deployment and `leyyo start` attach the IAM's security provider and the writers' key
+  store to the history service: open, the user's decision. Today only code that runs before
+  `lifecycle.start()` can (the tests do, and an application of the developer's own that attaches
+  `@leyyo/history-store` and `@leyyo/history-reader`, section 7). Both requirements are explicit
+  at the start: without a security provider the routes stop it (`leyyo.security.provider.none`),
+  and a reader set to `reveal: 'required'` stops it without a key ring
+  (`leyyo.history.reader.no-key-ring`). The service asks for `when-ready`, so it starts without
+  a key ring and answers the payloads as they were kept.
 - One key ring per process: the services whose histories are kept must share one key store for
   their values to open here.
+- The relay of the entity outbox hands an in-process handler no event id (`OutboxHandler.handle
+(topic, data)` of `@leyyo/entity`); only the broker path carries it as the `event-id` header. The
+  recorder then keeps the event under the key of its fields, as for a producer before
+  `@leyyo/entity` 2.0.40 (section 4): a record removed and created again under the same id whose
+  revisions repeat keeps only the first of two such events. It closes when the relay hands the id
+  over (leyyo/entity-mono).
+
+## 7. The store and the reader as packages (history-44; decided by proposal, 2026-12-23)
+
+Before, only the types and the contracts were packages; the table, the statements, the reveal and
+the routes lived in the private service, which needs a broker. An application that wanted the
+history on PostgreSQL alone wrote all of it by hand. Now the service is a thin application over
+two libraries, and an application of the developer's own attaches the same two; there is no
+second implementation.
+
+- **`@leyyo/history-store`** (`leyyo.history.store`) owns the table: its statements
+  (`HistorySql`, moved as it was), the store (`HistoryStore`: `add`, `purge`, `ofRecord`, `find`),
+  the recorder and the schema.
+  - Setup in the datasource style: `HistoryStore.create().configure({ sql: 'main' }).attach()`.
+    `sql` is the name of a connection of `@leyyo/sql` (looked up at start) or the connection
+    itself. Only the application attaches (`attachGuard`); a process keeps one history. Loaded but
+    not attached, the start stops with `leyyo.history.store.not-attached`.
+  - The table: `table: 'schema-step'` (the default) makes it with the step `history` of
+    `leyyo run core.schema`, or at the start where `SCHEMA_ON_START` says so (on in `development`
+    and `test`); where the start makes no schema, a missing table stops it
+    (`leyyo.history.store.missing-table`), as the outbox table does. `table: 'migrations'` leaves
+    it to the versioned migrations of the application; the service uses it.
+  - Why two ways (mine): `@leyyo/sql-migrate` reads versioned files only from the application's
+    own assets, so a library cannot ship migrations; a library that makes its table with a schema
+    step is the org's way (the outbox). The service keeps its migrations V001 to V006, because
+    databases in use have their rows in `leyyo_migrations` and V006 fills a column of old rows.
+    The step makes the table V006 ends with: the same columns in the same order and the same
+    indexes, so the data of one is valid for the other. A test compares the two on SQLite
+    (history-t79); on PostgreSQL the step's columns and indexes are checked by name and type
+    (history-t82). A change of the table is a new migration of the service **and** a change of
+    `HistorySql.create()`; history-t79 fails when one is forgotten. The step only creates
+    (`IF NOT EXISTS`); it never alters a table made by an older version of the package, which
+    `hasTable` reports as missing by its newest column (`isolation_key`).
+  - `HistoryRecorder` is the one path of an event, however it arrives: `take({ topic, data,
+headers })` for a message (the service's consumer hands every broker message to it), and
+    `handle(topic, data)`, the `OutboxHandler` of `@leyyo/entity`, so an application without a
+    broker lists it in `EntityOutbox.create().configure({ handlers: [new HistoryRecorder()] })`
+    and the relay calls it in the process. It keeps only the five record topics and skips data of
+    another shape; a rejection reaches the relay, which tries again. A plain class made with
+    `new`, like the other outbox handlers; it reads the store from the container.
+  - Why the reads are in the store package too (mine): the insert and the reads share one
+    statement builder, one allow list of filter fields and one isolation key. Splitting them
+    would copy that code or export it as a third package.
+- **`@leyyo/history-reader`** (`leyyo.history.reader`) is what a caller is answered: `HistoryReader`
+  (`record`, `filter`; pages `{ items, pagination }` with `limit` and `offset` corrected into
+  range, also for a call in the process), the reveal (`HistoryReveal`, moved as it was) and the
+  routes.
+  - Setup: `HistoryReader.create().configure({ reveal }).routes().attach()`. `reveal` is required,
+    so protected values are treated knowingly: `required` (opened for `history:read-protected`;
+    no key ring of `@leyyo/protect` stops the start with `leyyo.history.reader.no-key-ring`, which
+    names what to attach), `when-ready` (opened when a key ring is there; the service, as before)
+    and `off` (never opened).
+  - `.routes()` serves `HistoryApi` on the application's own server, under its context path. The
+    controller class is made by that call, so importing the package opens no route
+    (history-t86); the precedent is `@leyyo/scheduler-http`.
+  - The routes are never open and cannot be opened by an option: `@Authenticate()`,
+    `@LoadPermissions()`, `@Resource('history')` and `@HasPermission('read')`. Without a security
+    provider `@leyyo/security` stops the start (`leyyo.security.provider.none`, history-t83).
+  - The permission names are fixed (mine): `history:read` and `history:read-protected` on the
+    resource `history`, in every application. The service asked `this:read` before; `this:` is the
+    project group of the application, so in an application of the developer's it would have been
+    `shop:read`, a name that says "read the shop". In the service the group is `history`, so its
+    names did not change (history-t47, history-t48 pass untouched). `glo:read` still reads, by the
+    default of the provider.
+  - The reader depends on the store, the contracts and the types (peers).
+- **The service** keeps what belongs to a deployment: the config, the consumer on a broker
+  (entities from `HISTORY_ENTITIES` and the hub), the retention purge, the migrations and the
+  hosts. `HistoryAppSetup` attaches the store (`sql: 'main'`, `table: 'migrations'`) and the
+  reader (`reveal: 'when-ready'`, routes), unless attached already. Env keys, routes and
+  behaviour are the same.
+- What moved with its tests: `test/history-sql.test.ts` went to `workspaces/store/test` with
+  `HistorySql`; the code of its developer error is now
+  `leyyo.history.store.unsupported-database`. The FQN of the controller is
+  `leyyo.history.reader.HistoryController`.
+- Dependency directions added to `mon.3` for this repository (mine; the rule lists no `store` or
+  `reader` role): `store` → `types`; `reader` → `types`, `contracts`, `store`; `service` → all
+  four.

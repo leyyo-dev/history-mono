@@ -35,7 +35,10 @@
 
 The history service: it listens to the record events of leyyo/entity-mono, keeps them append-only
 in SQL and serves them through `HistoryApi` of `@leyyo/history-contracts`. A Leyyo application on
-`@leyyo/server` (`x-bare-app`), never published.
+`@leyyo/server` (`x-bare-app`), never published. The table, the recorder, the reads and the routes
+are the packages `@leyyo/history-store` and `@leyyo/history-reader`, which an application of your
+own can attach instead of running this service; the service adds the broker consumer, the hub,
+the retention purge and the migrations.
 
 ## What it does
 
@@ -51,7 +54,8 @@ in SQL and serves them through `HistoryApi` of `@leyyo/history-contracts`. A Ley
   topics from their beginning (history-t51, history-t52). Data of another shape and an FQN whose
   topics a broker would refuse are logged and skipped (history-t53). Without a hub transport the
   service follows `HISTORY_ENTITIES` alone.
-- Each event becomes a row of `histories` (`HistoryStore`), with the correlation id of its
+- Each event is handed to `HistoryRecorder` of `@leyyo/history-store` and becomes a row of
+  `histories` (`HistoryStore`), with the correlation id of its
   `correlation-id` header, answered as `correlationId` and filtered with `eq` / `in`. Delivery is at
   least once: a row is unique by its event id, the `event-id` header of the outbox relay
   (`EVENT_ID_HEADER` of `@leyyo/entity` 2.0.40 and later), and a second copy is dropped
@@ -64,14 +68,15 @@ in SQL and serves them through `HistoryApi` of `@leyyo/history-contracts`. A Ley
   `@Encrypted`) are kept as the `@leyyo/protect` payloads they came as, and answered so, with
   `isProtected` (history-t18).
 - The routes need an authenticated caller with `history:read` (`@Authenticate`,
-  `@LoadPermissions`, `@HasPermission('this:read')` of `@leyyo/security`); without it, a 403
-  (history-t47). A caller that also holds `history:read-protected` gets the protected values in
-  clear, with `isRevealed` (`HistoryReveal`, history-t48), when the application set up
+  `@LoadPermissions`, `read` on the resource `history`, of `@leyyo/security`); without it, a 403
+  (history-t47). The service attaches no security provider itself: without one the start stops
+  (`leyyo.security.provider.none`). A caller that also holds `history:read-protected` gets the protected values in
+  clear, with `isRevealed` (the reader's `reveal: 'when-ready'`, history-t48), when the application set up
   `@leyyo/protect` with the key store of the services that wrote them: the purposes are
   entity-mono's, the chain `entity`, `history`, the FQN and the field, and one per isolation value
   (a long value as its SHA-256, history-t50). A payload the key ring cannot open, or one of other
   purposes than the chain, stays as it came (history-t49, history-t59).
-- `HistoryController` serves the history of a record in its isolation (the newest first: `at`,
+- The controller of `@leyyo/history-reader` serves the history of a record in its isolation (the newest first: `at`,
   then `revision`; `isolation_key`, the sorted JSON of the isolation values, migration V006; a
   record id with entries in several isolations needs `isolation`, else a 400) and the filter, both by the `pag` rules; the filter's names and operators are checked against
   an allow list by field type and every value is a parameter of the statement.
@@ -142,5 +147,7 @@ the filter follow `pag`, a protected value comes back as it was stored and in cl
 `history:read-protected`, the routes refuse a caller without `history:read`
 (`TestSecurityProvider` of `@leyyo/security/testing`), the entities of a hub in memory are followed
 (`test/hub.test.ts`), and `HistoryRemote` reads
-the history through the contract (`remote: true`). `test/postgres.test.ts` runs the same store on
-PostgreSQL when `SQL_POSTGRES_*` are set (CONTRIBUTING).
+the history through the contract (`remote: true`). `test/schema.test.ts` compares the table of the
+migrations with the one the schema step of `@leyyo/history-store` makes (history-t79).
+`test/postgres.test.ts` runs the same store on PostgreSQL when `SQL_POSTGRES_*` are set
+(CONTRIBUTING).

@@ -150,7 +150,7 @@ is read twice and nothing is lost between the two subscriptions.
 FQN, the field, the isolation values). A second, older way to open a value would keep a purpose
 alive that a record payload of an entity named `history.<FQN>` once shared.
 
-**What Leyyo offers.** `HistoryReveal` opens a protected value with the chain only. Every other
+**What Leyyo offers.** The reveal of `@leyyo/history-reader` opens a protected value with the chain only. Every other
 payload stays as it came, marked `isProtected`, and the read goes on.
 
 **What it brings.**
@@ -160,3 +160,53 @@ payload stays as it came, marked `isProtected`, and the read goes on.
 - One rule for the writer (leyyo/entity-mono) and the reader.
 
 **history-u62** history-t59
+
+## The history in an application of your own, without the service and without a broker (2026-12-23)
+
+**Situation.** A small product is one application on one PostgreSQL database. It wants to answer
+"what happened to this order" but has no broker, and running a second service with a consumer
+only for that is more than it needs. Before, it wrote the handler, the table and the route by
+hand, and got the permissions and the protected values wrong in its own way.
+
+**In NestJS.** Nothing built in, with or without a broker: the audit table, the subscriber that
+fills it and the controller that reads it are the team's own code in every application.
+
+**What Leyyo offers.** The store and the reader of the history service as packages. The
+application attaches them at startup, next to its SQL connection:
+
+```ts
+HistoryStore.create().configure({ sql: 'main' }).attach();
+EntityOutbox.create()
+  .configure({ handlers: [new HistoryRecorder()] })
+  .attach();
+HistoryReader.create().configure({ reveal: 'required' }).routes().attach();
+```
+
+The relay of the entity outbox hands every record event to the recorder in the process; the store
+makes its table with the schema step `history` (`leyyo run core.schema`); the reader answers
+`HistoryApi` on the application's own server, or code in the process through
+`@Inject(HistoryReader)`.
+
+**What it brings.**
+
+- No service and no broker: the events are kept in the database the records are in (history-t77,
+  history-t78); on PostgreSQL as in the tests (history-t82).
+- The same table as the service's, so a product that grows into the service keeps its data
+  (history-t79).
+- The routes are never open: an authenticated caller with `history:read`, and
+  `history:read-protected` for protected values in clear; without a security provider the
+  application does not start (history-t83, history-t84).
+- Pages by the `pag` rule on the routes and in the process: `{ items, pagination }`, `limit` and
+  `offset` corrected into range (history-t84, history-t86).
+- A setup that misses something says so at the start, with what to attach: the store
+  (history-t76), its table (history-t80), the reader and the key ring of protected values
+  (history-t85).
+
+**Why it is shaped this way.** One implementation: the service is an application over the same
+two packages, so a fix reaches both ways of keeping the history. Importing the reader opens no
+route; the application asks for them (history-t86). How protected values are treated is a
+required choice (`required`, `when-ready`, `off`), because a default would either stop a start
+nobody expected or answer payloads nobody noticed.
+
+**history-u88** history-t76 history-t77 history-t78 history-t79 history-t80 history-t81
+history-t82 history-t83 history-t84 history-t85 history-t86 history-t87

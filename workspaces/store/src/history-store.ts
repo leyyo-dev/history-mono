@@ -1,11 +1,29 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestError, Injectable } from '@leyyo/core';
-import { HttpList, type HttpFilterRequest, type PageQuery } from '@leyyo/common-http';
+import {
+  BadRequestError,
+  container,
+  DeveloperError,
+  Injectable,
+  logger,
+  OnBootstrap,
+  schemaSteps,
+  tasks,
+} from '@leyyo/core';
+import { HttpList } from '@leyyo/common-http';
 import type { EntityEventData } from '@leyyo/entity';
 import type { SysUser } from '@leyyo/entity-types';
 import type { HistoryEntry, HistoryEvent, HistoryValue } from '@leyyo/history-types';
-import { InjectSql, type SqlBase } from '@leyyo/sql';
-import { HistorySql, type HistoryQueryParts } from './history-sql.ts';
+import { SqlHost, sqls, type SqlBase } from '@leyyo/sql';
+import type { HistoryFilterInput, HistoryPage } from './history-query.ts';
+import { HISTORY_TABLE, HistorySql, type HistoryQueryParts } from './history-sql.ts';
+import {
+  historyStoreAttachment,
+  HistoryStoreSetup,
+  type HistoryStoreOptions,
+} from './history-store-setup.ts';
+import { FQN } from './namespace.ts';
+
+const log = logger.named(FQN.of('HistoryStore'));
 
 /** A row of `histories` as the drivers give it: times are dates on PostgreSQL, texts on SQLite. */
 interface HistoryRow {
@@ -40,16 +58,95 @@ export interface HistoryEventMeta {
 }
 
 /**
- * The history of records in the table `histories` of the SQL connection `main`, append-only:
- * entries are added once per event and never updated; only the retention purge deletes them
- * (`HISTORY_RETENTION_DAYS`). Values are kept as they came, a
- * protected one (`isProtected`) as its `@leyyo/protect` payload; the store never reads it.
+ * The history of records in the table `histories` of the SQL connection the application names
+ * (`HistoryStore.create().configure({ sql: 'main' }).attach()`), append-only: entries are added
+ * once per event and never updated; the only delete is `purge`. Values are kept as they came, a
+ * protected one (`isProtected`) as its `@leyyo/protect` payload; the store never reads it. An
+ * application reads it from the container (`@Inject(HistoryStore)`).
  */
 @Injectable()
 export class HistoryStore {
-  @InjectSql()
-  private accessor _db!: SqlBase;
   private _sql: HistorySql | undefined;
+
+  /** Starts the setup of the history store of the process. */
+  static create(): HistoryStoreSetup {
+    return HistoryStoreSetup.create();
+  }
+
+  /** Whether the application attached the history store. */
+  static get isAttached(): boolean {
+    return historyStoreAttachment.options !== undefined;
+  }
+
+  /**
+   * Resolves the connection once the SQL connections are attached, and makes the table when the
+   * store owns it and the schema is made at start (`schemaSteps.isOnStart`: `SCHEMA_ON_START`, on
+   * by default in `development` and `test`); where the start does not make it, a missing table
+   * stops the start instead of failing every write. A task (`leyyo run`) is not checked: the task
+   * `core.schema` is what makes the table.
+   * @throws {DeveloperError} `leyyo.history.store.not-attached` when the application attached no
+   * store; `leyyo.history.store.unsupported-database` for a connection that is neither PostgreSQL
+   * nor SQLite; `leyyo.history.store.missing-table`.
+   */
+  @OnBootstrap({ after: [SqlHost] })
+  async open(): Promise<void> {
+    const { table = 'schema-step' } = this._options();
+    this._sqlOf();
+    if (table !== 'schema-step') {
+      return;
+    }
+    if (schemaSteps.isOnStart()) {
+      await this.applySchema();
+      return;
+    }
+    if (!tasks.isTask && !(await this.hasTable())) {
+      throw new DeveloperError(
+        'leyyo.history.store.missing-table',
+        `The table ${HISTORY_TABLE} of the history store is missing or outdated`,
+        {
+          table: HISTORY_TABLE,
+          hint: 'The table is made by the schema command, never on connect; without it every event and every read of the history fails.',
+          fix: 'Run leyyo run core.schema (its step history) against this database before starting the application, or set SCHEMA_ON_START=true (development and tests make it by default).',
+        },
+      );
+    }
+  }
+
+  /**
+   * What the schema step `history` would run: the statements of the table and its indexes when the
+   * table is missing, none when it is there, when the application's migrations make it
+   * (`table: 'migrations'`) or when no store is attached.
+   */
+  async planSchema(): Promise<readonly string[]> {
+    const options = historyStoreAttachment.options;
+    if (options === undefined || (options.table ?? 'schema-step') !== 'schema-step') {
+      return [];
+    }
+    return (await this.hasTable()) ? [] : this._sqlOf().create();
+  }
+
+  /**
+   * Makes the table and its indexes where they are missing and leaves what exists; nothing when
+   * the application's migrations make it or when no store is attached.
+   */
+  async applySchema(): Promise<void> {
+    const options = historyStoreAttachment.options;
+    if (options === undefined || (options.table ?? 'schema-step') !== 'schema-step') {
+      return;
+    }
+    const db = this._db();
+    for (const statement of this._sqlOf().create()) {
+      await db.execute(statement, []);
+    }
+    log.debug('history table ensured', { table: HISTORY_TABLE });
+  }
+
+  /** Whether the table exists with its newest column, asked on the database's catalog. */
+  async hasTable(): Promise<boolean> {
+    const { sql, params } = this._sqlOf().exists();
+    const found = await this._db().execute(sql, params);
+    return found.rows.length > 0;
+  }
 
   /**
    * Keeps an event of a record. A second copy of the same event (the same event id, delivered
@@ -90,7 +187,7 @@ export class HistoryStore {
       this._eventIdOf(meta.eventId, event, data, isolation),
       sql.isolationKey(data.isolation) ?? '',
     ]);
-    const { affected } = await this._db.execute(text, params);
+    const { affected } = await this._db().execute(text, params);
     return affected > 0;
   }
 
@@ -101,7 +198,7 @@ export class HistoryStore {
    */
   async purge(before: Date): Promise<number> {
     const { sql, params } = this._sqlOf().purge(before.toISOString());
-    const { affected } = await this._db.execute(sql, params);
+    const { affected } = await this._db().execute(sql, params);
     return affected;
   }
 
@@ -116,14 +213,14 @@ export class HistoryStore {
   async ofRecord(
     entity: string,
     recordId: string,
-    paging: PageQuery,
+    paging: HistoryPage,
     isolation?: string,
   ): Promise<HttpList<HistoryEntry>> {
     const sql = this._sqlOf();
     let key: string | undefined;
     if (isolation === undefined) {
       const statement = sql.isolationsOf(entity, recordId);
-      const found = await this._db.execute<{ isolation_key: string }>(
+      const found = await this._db().execute<{ isolation_key: string }>(
         statement.sql,
         statement.params,
       );
@@ -147,24 +244,25 @@ export class HistoryStore {
   }
 
   /**
-   * The entries that match a filter, cut to the page.
+   * The entries that match a filter, cut to the page: a `HttpFilterRequest` of
+   * `@leyyo/common-http` (the body and the query of a route) or a plain object of its shape.
    * @throws {BadRequestError} for a field, an operator, values or a direction the list does not take.
    */
-  find(input: HttpFilterRequest): Promise<HttpList<HistoryEntry>> {
+  find(input: HistoryFilterInput & HistoryPage): Promise<HttpList<HistoryEntry>> {
     return this._list(this._sqlOf().ofFilter(input), input);
   }
 
   /** A page of the entries of `parts`, with the number of all of them. */
   private async _list(
     parts: HistoryQueryParts,
-    paging: PageQuery,
+    paging: HistoryPage,
   ): Promise<HttpList<HistoryEntry>> {
     const sql = this._sqlOf();
     const page = sql.page(parts, paging.limit, paging.offset);
     const count = sql.count(parts);
     const [rows, counted] = await Promise.all([
-      this._db.execute<HistoryRow>(page.sql, page.params),
-      this._db.execute<{ total: number | string }>(count.sql, count.params),
+      this._db().execute<HistoryRow>(page.sql, page.params),
+      this._db().execute<{ total: number | string }>(count.sql, count.params),
     ]);
     return HttpList.of(
       rows.rows.map((r) => this._entryOf(r)),
@@ -190,9 +288,34 @@ export class HistoryStore {
     return `key:${parts.join('|')}`;
   }
 
+  /**
+   * What the application attached.
+   * @throws {DeveloperError} `leyyo.history.store.not-attached`.
+   */
+  private _options(): HistoryStoreOptions {
+    const options = historyStoreAttachment.options;
+    if (options === undefined) {
+      throw new DeveloperError(
+        'leyyo.history.store.not-attached',
+        'The history store is loaded, but the application attached none',
+        {
+          hint: 'The store keeps the history in the table histories of a SQL connection the application names; only the application attaches (a package never does).',
+          fix: "Attach it at startup, before lifecycle.start(): HistoryStore.create().configure({ sql: 'main' }).attach() of @leyyo/history-store, after the SQL connection (SqlPostgres.create()...attach()).",
+        },
+      );
+    }
+    return options;
+  }
+
+  /** The connection of the store, read on every use: by its name in `sqls`, or itself. */
+  private _db(): SqlBase {
+    const { sql } = this._options();
+    return typeof sql === 'string' ? sqls.get(sql) : sql;
+  }
+
   /** The statements of the connection's database, made at the first use. */
   private _sqlOf(): HistorySql {
-    this._sql ??= new HistorySql(this._db.tech);
+    this._sql ??= new HistorySql(this._db().tech);
     return this._sql;
   }
 
@@ -297,3 +420,10 @@ export class HistoryStore {
     return text === null ? undefined : JSON.parse(text);
   }
 }
+
+// The step `history` of `leyyo run core.schema`, the one deploy step of every package's schema.
+schemaSteps.add({
+  name: 'history',
+  plan: () => container.get(HistoryStore).planSchema(),
+  apply: () => container.get(HistoryStore).applySchema(),
+});

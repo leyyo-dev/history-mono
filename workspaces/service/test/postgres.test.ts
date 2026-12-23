@@ -7,6 +7,7 @@ import { brokers } from '@leyyo/broker';
 import { BrokerMemory } from '@leyyo/broker/testing';
 import { entityNames, EVENT_ID_HEADER, type EntityEventData } from '@leyyo/entity';
 import type { HistoryEntry, HistoryEvent } from '@leyyo/history-types';
+import { TestSecurityProvider } from '@leyyo/security/testing';
 import type { HttpReply } from '@leyyo/server';
 import { sqls } from '@leyyo/sql';
 import { SqlPostgres, type SqlPostgresOptions } from '@leyyo/sql-postgres';
@@ -50,6 +51,10 @@ describe.skipIf(env['host'] === undefined)('PostgreSQL', () => {
         .native({ options: `-c search_path=${SCHEMA}` })
         .attach();
       BrokerMemory.create().configure({}).attach();
+      // The caller of the routes; without a security provider the service does not start.
+      TestSecurityProvider.create()
+        .test({ identity: { sub: LARS, permissions: ['history:read'] } })
+        .attach();
     },
   });
 

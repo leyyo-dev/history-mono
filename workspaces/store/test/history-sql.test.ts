@@ -8,7 +8,7 @@ import {
   HttpFilterOrder,
   HttpFilterRequest,
 } from '@leyyo/common-http';
-import { HistorySql } from '../src/history/history-sql.ts';
+import { HistorySql } from '../src/history-sql.ts';
 
 /** A condition as the pipeline builds it from a body. */
 const condition = (name: string, op: string, values?: unknown[]): HttpFilterCondition =>
@@ -27,7 +27,7 @@ describe('the statements of a database', () => {
     assert.throws(
       () => new HistorySql('mysql'),
       (e: unknown) =>
-        e instanceof DeveloperError && e.code === 'leyyo.history.service.unsupported-database',
+        e instanceof DeveloperError && e.code === 'leyyo.history.store.unsupported-database',
     );
   });
 

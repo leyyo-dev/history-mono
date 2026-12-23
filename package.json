@@ -24,6 +24,8 @@
   "workspaces": [
     "workspaces/types",
     "workspaces/contracts",
+    "workspaces/store",
+    "workspaces/reader",
     "workspaces/service"
   ],
   "engines": {

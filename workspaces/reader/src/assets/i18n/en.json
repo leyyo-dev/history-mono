@@ -1,0 +1,7 @@
+{
+  "leyyo.history.reader.HistoryRevealMode": {
+    "required": "Opened, a key ring is required",
+    "when-ready": "Opened when a key ring is there",
+    "off": "Never opened"
+  }
+}
