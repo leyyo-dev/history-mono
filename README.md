@@ -40,13 +40,13 @@ to an application of your own, with no service and no broker
 
 Workspaces (each versions on its own):
 
-| Workspace | Folder                 | Package                    | Type             | What it is                                                                            |
-| --------- | ---------------------- | -------------------------- | ---------------- | ------------------------------------------------------------------------------------- |
-| types     | `workspaces/types`     | `@leyyo/history-types`     | `x-js-component` | the DTOs and literals of the API (`HistoryEntry`, `HistoryEvent`), for front ends too |
-| contracts | `workspaces/contracts` | `@leyyo/history-contracts` | `x-be-component` | the contract `HistoryApi` and its remote `HistoryRemote`, for services that read      |
-| store     | `workspaces/store`     | `@leyyo/history-store`     | `x-be-component` | the table `histories`, its schema step and the recorder of record events              |
-| reader    | `workspaces/reader`    | `@leyyo/history-reader`    | `x-be-component` | the reads, protected values in clear, and the routes of `HistoryApi`, never open      |
-| service   | `workspaces/service`   | `@leyyo/history-service`   | `x-bare-app`     | the application over both: the broker consumer, the retention purge (7252)            |
+| Workspace                                                                             | Package                                                                              | Type             | What it is                                                                            |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------- |
+| [types](https://github.com/leyyo-dev/history-mono/tree/main/workspaces/types)         | [`@leyyo/history-types`](https://www.npmjs.com/package/@leyyo/history-types)         | `x-js-component` | the DTOs and literals of the API (`HistoryEntry`, `HistoryEvent`), for front ends too |
+| [contracts](https://github.com/leyyo-dev/history-mono/tree/main/workspaces/contracts) | [`@leyyo/history-contracts`](https://www.npmjs.com/package/@leyyo/history-contracts) | `x-be-component` | the contract `HistoryApi` and its remote `HistoryRemote`, for services that read      |
+| [store](https://github.com/leyyo-dev/history-mono/tree/main/workspaces/store)         | [`@leyyo/history-store`](https://www.npmjs.com/package/@leyyo/history-store)         | `x-be-component` | the table `histories`, its schema step and the recorder of record events              |
+| [reader](https://github.com/leyyo-dev/history-mono/tree/main/workspaces/reader)       | [`@leyyo/history-reader`](https://www.npmjs.com/package/@leyyo/history-reader)       | `x-be-component` | the reads, protected values in clear, and the routes of `HistoryApi`, never open      |
+| [service](https://github.com/leyyo-dev/history-mono/tree/main/workspaces/service)     | [`@leyyo/history-service`](https://www.npmjs.com/package/@leyyo/history-service)     | `x-bare-app`     | the application over both: the broker consumer, the retention purge (7252)            |
 
 ```text
 GET  /history-service/histories/{entity}/{recordId}?limit=&offset=   the history of a record, newest first
