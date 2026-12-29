@@ -20,6 +20,8 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+_A history layer that records when records changed and who changed them._
+
 🟩 leyyo
 🟩 monorepo
 
